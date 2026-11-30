@@ -262,6 +262,9 @@ const bibleStudyInstructions = `The reader is a Reformed Presbyterian. Answer di
 Ground the answer in Scripture. Cite verse numbers from the supplied passage and distinguish what the text says from theological inferences. When the Westminster Standards help explain an answer, name the relevant teaching and cite the chapter or question if you are confident of the reference. Acknowledge meaningful differences among Reformed Presbyterians when relevant.`
 
 func askBibleQuestion(httpClient *http.Client, endpoint, key, model string, p biblePassage, chat []bibleAnswer, question string) (string, error) {
+	if p.Translation != "web" {
+		return "", errors.New("AI chat requires a World English Bible (WEB) passage")
+	}
 	body, err := json.Marshal(map[string]any{
 		"model": model, "store": false, "max_output_tokens": 1500,
 		"instructions": bibleStudyInstructions,

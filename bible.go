@@ -42,6 +42,12 @@ type bibleAnswered struct {
 	err     error
 }
 
+type bibleESVLoaded struct {
+	generation uint64
+	reading    esvReading
+	err        error
+}
+
 type bibleFocus int
 
 const (
@@ -65,6 +71,10 @@ type bibleModel struct {
 	api                     *client
 	aiHTTP                  *http.Client
 	aiKey, aiModel          string
+	esvKey                  string
+	esv                     esvReading
+	esvGeneration           uint64
+	readingESV, esvLoading  bool
 	study                   bibleStudy
 	history                 []bibleHistoryItem
 	historyIndex            int
@@ -96,10 +106,12 @@ func newBible(c *client, ref string) *bibleModel {
 	editor.Cursor.Style = accent
 	return &bibleModel{
 		api: c, editor: editor, input: input,
-		aiHTTP:  &http.Client{Timeout: 60 * time.Second, CheckRedirect: c.http.CheckRedirect},
-		aiKey:   strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
-		aiModel: cmp.Or(strings.TrimSpace(os.Getenv("LAKE_OPENAI_MODEL")), defaultBibleModel),
-		verses:  viewport.New(0, 0), answers: viewport.New(0, 0),
+		aiHTTP:     &http.Client{Timeout: 60 * time.Second, CheckRedirect: c.http.CheckRedirect},
+		aiKey:      strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+		aiModel:    cmp.Or(strings.TrimSpace(os.Getenv("LAKE_OPENAI_MODEL")), defaultBibleModel),
+		esvKey:     strings.TrimSpace(os.Getenv("LAKE_ESV_API_KEY")),
+		readingESV: strings.EqualFold(strings.TrimSpace(os.Getenv("LAKE_BIBLE_READING")), "esv"),
+		verses:     viewport.New(0, 0), answers: viewport.New(0, 0),
 	}
 }
 
@@ -159,6 +171,23 @@ func (m *bibleModel) ask() tea.Cmd {
 		answer, err := askBibleQuestion(httpClient, openAIResponses, key, model, study.biblePassage, study.chat, question)
 		return bibleAnswered{study.id, bibleAnswer{question, answer}, err}
 	})
+}
+
+func (m *bibleModel) loadESV() tea.Cmd {
+	if m.esvKey == "" {
+		m.readingESV = false
+		m.status = "Set LAKE_ESV_API_KEY to enable ESV reading."
+		return nil
+	}
+	if m.esvLoading || m.esv.text != "" {
+		return nil
+	}
+	m.esvLoading = true
+	httpClient, key, reference, generation := m.api.http, m.esvKey, m.study.Reference, m.esvGeneration
+	return func() tea.Msg {
+		reading, err := fetchESVReading(httpClient, esvAPI, key, reference)
+		return bibleESVLoaded{generation, reading, err}
+	}
 }
 
 func (m *bibleModel) save() tea.Cmd {
@@ -283,6 +312,18 @@ func (m *bibleModel) key(key tea.KeyMsg) (bool, tea.Cmd) {
 		return false, nil
 	}
 	switch name {
+	case "e":
+		if m.focus == bibleReader {
+			m.status = ""
+			m.readingESV, m.showAnswer = !m.readingESV, false
+			var cmd tea.Cmd
+			if m.readingESV {
+				cmd = m.loadESV()
+			}
+			m.refreshVerses()
+			m.verses.GotoTop()
+			return true, cmd
+		}
 	case "ctrl+n":
 		m.afterSave = bibleNewPassage
 		return true, m.save()
@@ -295,7 +336,7 @@ func (m *bibleModel) key(key tea.KeyMsg) (bool, tea.Cmd) {
 		} else if m.aiKey == "" {
 			m.status = "Set OPENAI_API_KEY before launching Lake to ask a question."
 		} else {
-			m.status = "Enter sends this question and the displayed passage to OpenAI."
+			m.status = "Enter sends your question and the WEB passage to OpenAI."
 			return true, m.setFocus(bibleQuestionInput)
 		}
 		return true, nil
@@ -340,16 +381,37 @@ func (m *bibleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.study = msg.study
+		m.esvGeneration++
+		m.esv, m.esvLoading = esvReading{}, false
 		m.loaded, m.created = true, msg.resumed
 		m.asking = false
 		m.showAnswer = len(msg.study.chat) > 0
 		m.editor.Reset()
 		m.editor.SetValue(msg.draft)
 		m.savedDraft, m.savedChatCount = m.editor.Value(), len(msg.study.chat)
+		var esvCmd tea.Cmd
+		if m.readingESV {
+			esvCmd = m.loadESV()
+		}
 		m.resize()
 		m.verses.GotoTop()
 		m.answers.GotoTop()
-		return m, tea.Batch(m.setFocus(bibleEditor), m.save())
+		return m, tea.Batch(m.setFocus(bibleEditor), m.save(), esvCmd)
+	case bibleESVLoaded:
+		if msg.generation != m.esvGeneration {
+			return m, nil
+		}
+		m.esvLoading = false
+		m.esv = msg.reading
+		if m.readingESV {
+			if msg.err != nil {
+				m.readingESV = false
+				m.status = "Showing WEB · " + msg.err.Error()
+			}
+			m.refreshVerses()
+			m.verses.GotoTop()
+		}
+		return m, nil
 	case bibleSaved:
 		m.saving = false
 		saveAgain := m.saveAgain
@@ -410,21 +472,33 @@ func (m *bibleModel) sizes() (readWidth, writeWidth, readRows, writeRows int) {
 	return readWidth, m.width - 8 - readWidth, rows, rows
 }
 
-func (m *bibleModel) refreshReaders() {
-	wrap := func(value string, width int) string {
-		lines := strings.Split(value, "\n")
-		for i, line := range lines {
-			lines[i] = ansi.Wrap(safeText(line), max(1, width), "")
-		}
-		return strings.Join(lines, "\n")
+func wrapBibleText(value string, width int) string {
+	lines := strings.Split(value, "\n")
+	for i, line := range lines {
+		lines[i] = ansi.Wrap(safeText(line), max(1, width), "")
 	}
-	m.verses.SetContent(wrap(strings.Join(m.study.lines(), "\n\n"), m.verses.Width))
+	return strings.Join(lines, "\n")
+}
+
+func (m *bibleModel) refreshVerses() {
+	text := "Loading ESV…"
+	switch {
+	case !m.readingESV:
+		text = strings.Join(m.study.lines(), "\n\n")
+	case m.esv.text != "":
+		text = esvSource + "\n\n" + m.esv.text
+	}
+	m.verses.SetContent(wrapBibleText(text, m.verses.Width))
+}
+
+func (m *bibleModel) refreshReaders() {
+	m.refreshVerses()
 	var turns []string
 	for i, turn := range slices.All(m.study.chat) {
 		turns = append(turns, fmt.Sprintf("Question %d · %s\n\n%s", i+1, turn.Question, turn.Text))
 	}
 	slices.Reverse(turns)
-	m.answers.SetContent(wrap(strings.Join(turns, "\n\n────────────────\n\n"), m.answers.Width))
+	m.answers.SetContent(wrapBibleText(strings.Join(turns, "\n\n────────────────\n\n"), m.answers.Width))
 }
 
 func (m *bibleModel) resize() {
@@ -456,8 +530,11 @@ func (m *bibleModel) View() string {
 	}
 	rw, ww, _, _ := m.sizes()
 	readTitle, reader := m.study.label(), m.verses.View()
-	if m.showAnswer {
+	switch {
+	case m.showAnswer:
 		readTitle, reader = "Study chat · "+m.study.label(), m.answers.View()
+	case m.readingESV:
+		readTitle = cmp.Or(m.esv.reference, m.study.Reference) + " (ESV)"
 	}
 	state := "Saved"
 	switch {
@@ -488,7 +565,7 @@ func (m *bibleModel) View() string {
 }
 
 func (m *bibleModel) studyHints() []string {
-	hints := "Ctrl+N passage  Ctrl+O history  Ctrl+S save  Ctrl+X ask  Ctrl+Q quit\nTab switches panes  ↑/↓ scroll"
+	hints := "Ctrl+N passage  Ctrl+O history  Ctrl+S save  Ctrl+X ask  Ctrl+Q quit\nTab switches panes  ↑/↓ scroll  e switches WEB/ESV in reader"
 	if len(m.study.chat) > 0 {
 		hints += "  Ctrl+T verses/chat  Ctrl+Y insert latest"
 	}

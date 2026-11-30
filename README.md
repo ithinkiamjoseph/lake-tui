@@ -10,6 +10,7 @@ Opening a passage creates a private scratch note in Lake's existing `core.notes`
 | `Ctrl+O` | Browse saved studies. Use the arrow keys and `Enter` to reopen one. |
 | `Ctrl+S` | Save your writing to Supabase |
 | `Tab`, then `↑` / `↓` | Focus and scroll the reading pane. `Tab` returns to writing. |
+| `Tab`, then `e` | Focus the reading pane and switch between WEB and ESV. |
 | `Ctrl+X` | Ask a question about the passage. Press `Enter` to submit and resume writing. |
 | `Ctrl+T` | Switch between the passage and the chat, with newest answers first |
 | `Ctrl+Y` | In the chat view, insert the latest answer as a Markdown callout at the note cursor |
@@ -26,6 +27,10 @@ go build -o "$HOME/.local/bin/lake" .
 
 If Lake is already configured, its existing sign-in works. Otherwise set `LAKE_SUPABASE_URL` and `LAKE_SUPABASE_ANON_KEY` for the Supabase project that already hosts Lake's `core.notes` schema, then run `lake login`. Lake also reads `SUPABASE_URL` and `SUPABASE_ANON_KEY` from `~/.config/lake/config.json`. Use a publishable or legacy anon key. For an app launcher entry, choose **Install → TUI** in the [Omarchy menu](https://omarchy.org/manual/tuis/) and use `lake bible` as the command.
 
-Scripture lookup uses [Bible API](https://bible-api.com/) and requires internet access. AI questions require `OPENAI_API_KEY` in the shell used to launch Lake. `LAKE_OPENAI_MODEL` optionally overrides `gpt-6-luna`. When you submit a question, Lake sends the passage, question, and up to 20 previous exchanges in that study to the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Lake saves the completed chat in the note’s Supabase metadata. An answer appears in the Markdown body when you insert it with `Ctrl+Y`.
+## Reading translations
+
+Lake uses [Bible API](https://bible-api.com/) for World English Bible lookup. For ESV reading, create an API application with [Crossway](https://api.esv.org/docs/) and set `LAKE_ESV_API_KEY` in the shell used to launch Lake. Press `Tab` from the notes editor, then `e` to switch the reading pane. Set `LAKE_BIBLE_READING=esv` to start in ESV mode. Lake fetches the ESV for the active passage and displays Crossway’s attribution with the text. Both providers require internet access for new lookups.
+
+AI chat and the passages saved in Supabase use WEB, even during ESV reading. AI questions require `OPENAI_API_KEY` in the shell used to launch Lake. `LAKE_OPENAI_MODEL` optionally overrides `gpt-6-luna`. When you submit a question, Lake sends the WEB passage, question, and up to 20 previous exchanges in that study to the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Lake saves the completed chat in the note’s Supabase metadata. An answer appears in the Markdown body when you insert it with `Ctrl+Y`.
 
 Lake asks AI to ground answers in Scripture and answer from a Reformed Presbyterian perspective consistent with the Westminster Confession of Faith and the Larger and Shorter Catechisms.
