@@ -1,0 +1,31 @@
+# Lake Bible Study
+
+Run `lake bible` and enter a passage, or open one directly with `lake bible proverbs30` or `lake bible prov30:1-15`. References also accept spaces and numbered books, such as `1 John 2:1-3`.
+
+Opening a passage creates a private scratch note in Lake's existing `core.notes` table. The saved Markdown contains the World English Bible passage and your reflections under **Study Notes**. Each lookup creates a fresh study. Use `Ctrl+O` to find and resume an existing study with its notes and chat.
+
+| Key | Action |
+| --- | --- |
+| `Ctrl+N` | Save the current study and open another passage |
+| `Ctrl+O` | Browse saved studies. Use the arrow keys and `Enter` to reopen one. |
+| `Ctrl+S` | Save your writing to Supabase |
+| `Tab`, then `↑` / `↓` | Focus and scroll the reading pane. `Tab` returns to writing. |
+| `Ctrl+X` | Ask a question about the passage. Press `Enter` to submit and resume writing. |
+| `Ctrl+T` | Switch between the passage and the chat, with newest answers first |
+| `Ctrl+Y` | In the chat view, insert the latest answer as a Markdown callout at the note cursor |
+| `Ctrl+Q` | Save and quit |
+
+## Install on Omarchy
+
+From this checkout, with Go 1.24 or newer installed:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+go build -o "$HOME/.local/bin/lake" .
+```
+
+If Lake is already configured, its existing sign-in works. Otherwise set `LAKE_SUPABASE_URL` and `LAKE_SUPABASE_ANON_KEY` for the Supabase project that already hosts Lake's `core.notes` schema, then run `lake login`. Lake also reads `SUPABASE_URL` and `SUPABASE_ANON_KEY` from `~/.config/lake/config.json`. Use a publishable or legacy anon key. For an app launcher entry, choose **Install → TUI** in the [Omarchy menu](https://omarchy.org/manual/tuis/) and use `lake bible` as the command.
+
+Scripture lookup uses [Bible API](https://bible-api.com/) and requires internet access. AI questions require `OPENAI_API_KEY` in the shell used to launch Lake. `LAKE_OPENAI_MODEL` optionally overrides `gpt-6-luna`. When you submit a question, Lake sends the passage, question, and up to 20 previous exchanges in that study to the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Lake saves the completed chat in the note’s Supabase metadata. An answer appears in the Markdown body when you insert it with `Ctrl+Y`.
+
+Lake asks AI to ground answers in Scripture and answer from a Reformed Presbyterian perspective consistent with the Westminster Confession of Faith and the Larger and Shorter Catechisms.

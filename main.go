@@ -40,12 +40,13 @@ func login(c *client) error {
 }
 
 func run(args []string) error {
-	const usage = "Usage: lake <login|tasks|notes|stream>"
+	const usage = "Usage: lake <login|tasks|notes|stream|bible> [reference]"
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "-h" || args[0] == "--help")) {
 		fmt.Println(usage)
 		return nil
 	}
-	if len(args) != 1 || (args[0] != "login" && args[0] != "tasks" && args[0] != "notes" && args[0] != "stream") {
+	command := args[0]
+	if command != "bible" && (len(args) != 1 || (command != "login" && command != "tasks" && command != "notes" && command != "stream")) {
 		return errors.New(usage)
 	}
 	home, err := os.UserHomeDir()
@@ -56,7 +57,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if args[0] == "login" {
+	if command == "login" {
 		return login(c)
 	}
 	if err := readJSON(filepath.Join(c.dir, "session.json"), &c.session); err != nil {
@@ -66,11 +67,13 @@ func run(args []string) error {
 		return fmt.Errorf("read session.json: %w", err)
 	}
 	var model tea.Model = newTasks(c)
-	switch args[0] {
+	switch command {
 	case "notes":
 		model = newNotes(c)
 	case "stream":
 		model = newStream(c)
+	case "bible":
+		model = newBible(c, strings.Join(args[1:], " "))
 	}
 	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 	return err
