@@ -194,6 +194,7 @@ func (c *client) request(method, path, token, prefer string, body, out any, head
 	}
 	for _, extra := range headers {
 		for name, values := range extra {
+			req.Header.Del(name)
 			for _, value := range values {
 				req.Header.Add(name, value)
 			}
@@ -248,26 +249,39 @@ func (c *client) rest(method, table string, query url.Values, prefer string, bod
 	if err != nil {
 		return nil, err
 	}
+	var profile http.Header
+	if schema, name, ok := strings.Cut(table, "."); ok {
+		table = name
+		profile = http.Header{"Accept-Profile": {schema}, "Content-Profile": {schema}}
+	}
 	path := "/rest/v1/" + table + "?" + query.Encode()
-	headers, err := c.request(method, path, token, prefer, body, out)
+	headers, err := c.request(method, path, token, prefer, body, out, profile)
 	var problem *apiError
 	if errors.As(err, &problem) && problem.status == http.StatusUnauthorized {
 		token, err = c.token(token)
 		if err != nil {
 			return nil, err
 		}
-		return c.request(method, path, token, prefer, body, out)
+		return c.request(method, path, token, prefer, body, out, profile)
 	}
 	return headers, err
 }
 
 func listRows[T any](c *client, table, columns, order string, filters url.Values) ([]T, error) {
+	return listRowsWithSoftDelete[T](c, table, columns, order, filters, true)
+}
+
+func listRowsWithSoftDelete[T any](c *client, table, columns, order string, filters url.Values, softDelete bool) ([]T, error) {
 	if filters == nil {
 		filters = url.Values{}
 	}
 	filters.Set("select", columns)
 	filters.Set("order", order)
-	filters.Set("deleted_at", "is.null")
+	if softDelete {
+		filters.Set("deleted_at", "is.null")
+	} else {
+		filters.Del("deleted_at")
+	}
 	filters.Set("limit", "500")
 	var rows []T
 	for {

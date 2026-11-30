@@ -40,12 +40,12 @@ func login(c *client) error {
 }
 
 func run(args []string) error {
-	const usage = "Usage: lake <login|tasks|notes>"
+	const usage = "Usage: lake <login|tasks|notes|stream>"
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "-h" || args[0] == "--help")) {
 		fmt.Println(usage)
 		return nil
 	}
-	if len(args) != 1 || (args[0] != "login" && args[0] != "tasks" && args[0] != "notes") {
+	if len(args) != 1 || (args[0] != "login" && args[0] != "tasks" && args[0] != "notes" && args[0] != "stream") {
 		return errors.New(usage)
 	}
 	home, err := os.UserHomeDir()
@@ -66,8 +66,11 @@ func run(args []string) error {
 		return fmt.Errorf("read session.json: %w", err)
 	}
 	var model tea.Model = newTasks(c)
-	if args[0] == "notes" {
+	switch args[0] {
+	case "notes":
 		model = newNotes(c)
+	case "stream":
+		model = newStream(c)
 	}
 	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 	return err
