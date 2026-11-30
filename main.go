@@ -1,0 +1,81 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"golang.org/x/term"
+)
+
+func login(c *client) error {
+	fmt.Fprint(os.Stderr, "Email: ")
+	email, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return errors.New("email is required")
+	}
+	fmt.Fprint(os.Stderr, "Password: ")
+	password, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return fmt.Errorf("read password from terminal: %w", err)
+	}
+	if len(password) == 0 {
+		return errors.New("password is required")
+	}
+	if _, err := c.authenticate("password", map[string]string{"email": email, "password": string(password)}, ""); err != nil {
+		return err
+	}
+	fmt.Println("Signed in.")
+	return nil
+}
+
+func run(args []string) error {
+	const usage = "Usage: lake <login|tasks|notes>"
+	if len(args) == 0 || (len(args) == 1 && (args[0] == "-h" || args[0] == "--help")) {
+		fmt.Println(usage)
+		return nil
+	}
+	if len(args) != 1 || (args[0] != "login" && args[0] != "tasks" && args[0] != "notes") {
+		return errors.New(usage)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	c, err := newClient(filepath.Join(home, ".config", "lake"))
+	if err != nil {
+		return err
+	}
+	if args[0] == "login" {
+		return login(c)
+	}
+	if err := readJSON(filepath.Join(c.dir, "session.json"), &c.session); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return errors.New("run lake login first")
+		}
+		return fmt.Errorf("read session.json: %w", err)
+	}
+	var model tea.Model = newTasks(c)
+	if args[0] == "notes" {
+		model = newNotes(c)
+	}
+	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
+	return err
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "lake:", err)
+		os.Exit(1)
+	}
+}
