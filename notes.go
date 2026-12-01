@@ -156,6 +156,7 @@ type notesModel struct {
 	confirm              string
 	flush                *noteFlush
 	filing               bool
+	scroll               int
 }
 
 func newNotes(c *client) *notesModel {
@@ -234,6 +235,7 @@ func (m *notesModel) focusEditor() tea.Cmd {
 func (m *notesModel) show(d *noteDraft) {
 	if d != m.active {
 		m.active = d
+		m.scroll = 0
 		m.editor.Reset()
 		if d != nil {
 			m.editor.SetValue(strings.ReplaceAll(d.Content, "\r\n", "\n"))
@@ -494,11 +496,16 @@ func (m *notesModel) key(key tea.KeyMsg) (bool, tea.Cmd) {
 		return true, nil
 	}
 	if m.right {
-		if name == "esc" {
+		switch name {
+		case "esc":
 			m.right, m.collapsed = false, false
 			m.editor.Blur()
 			m.resize()
 			return true, nil
+		case "enter", "ctrl+x", "tab", "shift+tab":
+			if m.active != nil {
+				return m.editMarkdownLine(name)
+			}
 		}
 		return false, nil
 	}
@@ -652,13 +659,69 @@ func (m *notesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		before := m.editor.Value()
 		var cmd tea.Cmd
 		m.editor, cmd = m.editor.Update(msg)
-		if after := m.editor.Value(); before != after {
-			tick := m.revise(after)
-			cmd = tea.Batch(cmd, tea.Tick(noteSaveDelay, func(time.Time) tea.Msg { return tick }))
-		}
-		return m, cmd
+		return m, tea.Batch(cmd, m.edited(before))
 	}
 	return m, nil
+}
+
+// edited records a change made in the editor and schedules a debounced save.
+func (m *notesModel) edited(before string) tea.Cmd {
+	after := m.editor.Value()
+	if before == after {
+		return nil
+	}
+	tick := m.revise(after)
+	return tea.Tick(noteSaveDelay, func(time.Time) tea.Msg { return tick })
+}
+
+// editMarkdownLine handles the list editing keys: Enter continues a list,
+// Ctrl+X toggles a checkbox and Tab/Shift+Tab nest list items.
+func (m *notesModel) editMarkdownLine(name string) (bool, tea.Cmd) {
+	before := m.editor.Value()
+	lines := strings.Split(before, "\n")
+	row, info := m.editor.Line(), m.editor.LineInfo()
+	line, col := lines[row], info.StartColumn+info.ColumnOffset
+	item, isItem := parseListItem(line)
+	switch name {
+	case "enter":
+		if !isItem || col < item.prefix {
+			return false, nil
+		}
+		if strings.TrimSpace(item.text) == "" {
+			// Enter on an empty item ends the list.
+			m.setLine(lines, row, "", 0)
+		} else {
+			insert, _ := continueList(line, col)
+			m.editor.InsertString(insert)
+		}
+	case "ctrl+x":
+		toggled := toggleTask(line)
+		m.setLine(lines, row, toggled, max(0, col+len([]rune(toggled))-len([]rune(line))))
+	case "tab":
+		if !isItem {
+			return true, nil
+		}
+		m.setLine(lines, row, "  "+line, col+2)
+	case "shift+tab":
+		if !isItem {
+			return true, nil
+		}
+		trimmed := strings.TrimPrefix(line, "\t")
+		if trimmed == line {
+			trimmed = strings.TrimPrefix(strings.TrimPrefix(line, " "), " ")
+		}
+		m.setLine(lines, row, trimmed, max(0, col-(len(line)-len(trimmed))))
+	}
+	return true, m.edited(before)
+}
+
+func (m *notesModel) setLine(lines []string, row int, line string, col int) {
+	lines[row] = line
+	m.editor.SetValue(strings.Join(lines, "\n"))
+	for m.editor.Line() > row {
+		m.editor.CursorUp()
+	}
+	m.editor.SetCursor(col)
 }
 
 func noteLabel(n note, today string, width int) string {
@@ -732,7 +795,7 @@ func (m *notesModel) View() string {
 		return lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(border).
 			Padding(0, 1).Width(width + 2).Height(rows + 1).Render(content)
 	}
-	canvas := pane(m.header(rw)+"\n"+m.editor.View(), rw, m.right)
+	canvas := pane(m.header(rw)+"\n"+renderNoteEditor(m.editor, rw, rows, &m.scroll), rw, m.right)
 	if !m.collapsed {
 		left := []string{ansi.Truncate(m.search.View(), lw, "")}
 		notes := m.visible()
@@ -743,7 +806,7 @@ func (m *notesModel) View() string {
 		}
 		canvas = lipgloss.JoinHorizontal(lipgloss.Top, pane(strings.Join(left, "\n"), lw, !m.right), canvas)
 	}
-	footer := "^T Today  ^N New  ^B Sidebar  ^S Save  ^F File  ^E Nvim  ^Q Quit"
+	footer := "^T Today  ^N New  ^X Task  ^B Sidebar  ^S Save  ^F File  ^E Nvim  ^Q Quit"
 	return canvas + "\n" + muted.Render(ansi.Truncate(safeText(m.footerStatus()), m.width, "…")) +
 		"\n" + muted.Render(ansi.Truncate(footer, m.width, "…"))
 }
