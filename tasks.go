@@ -268,12 +268,10 @@ func (m *tasksModel) projectCounts(id string) (done, total, percent int) {
 // sidebarProject renders a project row with a Things-style progress pie and count.
 func (m *tasksModel) sidebarProject(p project, width int) string {
 	done, total, percent := m.projectCounts(p.ID)
-	pie := "○"
-	switch {
-	case percent == 100:
-		pie = "●"
-	case percent > 0:
-		pie = []string{"◔", "◑", "◕"}[percent*3/100]
+	// Nerd Font glyphs (circle outline, then circle slices 1–8) so every pie comes from one font at one size.
+	pie := "\U000F0130"
+	if total > 0 && done > 0 {
+		pie = string(rune(0xF0A9E + min(7, (percent*8+99)/100-1)))
 	}
 	count := muted.Render(fmt.Sprintf("%d/%d", done, total))
 	name := clip(safeText(p.Name), max(1, width-8-lipWidth(count)))

@@ -321,7 +321,7 @@ func TestThingsViewsAndSidebar(t *testing.T) {
 		}
 	}
 	view := m.View()
-	for _, s := range []string{"Upcoming", "Someday", "Logbook", "PROJECTS", "◔ Garden", "1/4", "Personal"} {
+	for _, s := range []string{"Upcoming", "Someday", "Logbook", "PROJECTS", "\U000F0A9F Garden", "1/4", "Personal"} {
 		if !strings.Contains(view, s) {
 			t.Errorf("view missing %q:\n%s", s, view)
 		}
