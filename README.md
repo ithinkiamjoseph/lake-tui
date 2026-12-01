@@ -34,3 +34,14 @@ Lake uses [Bible API](https://bible-api.com/) for World English Bible lookup. Fo
 AI chat and the passages saved in Supabase use WEB, even during ESV reading. AI questions require `OPENAI_API_KEY` in the shell used to launch Lake. `LAKE_OPENAI_MODEL` optionally overrides `gpt-6-luna`. When you submit a question, Lake sends the WEB passage, question, and up to 20 previous exchanges in that study to the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Lake saves the completed chat in the note’s Supabase metadata. An answer appears in the Markdown body when you insert it with `Ctrl+Y`.
 
 Lake asks AI to ground answers in Scripture and answer from a Reformed Presbyterian perspective consistent with the Westminster Confession of Faith and the Larger and Shorter Catechisms.
+
+## Health dashboard
+
+Run `lake health` for a dashboard of your Apple Health data in Lake's `core.daily_metrics` table: weight, steps, HRV and nutrition. Weight and HRV use braille line charts with a 7-day average. Steps show daily bars against a 10k goal. Nutrition shows the latest logged day's macros against your average for the range, plus a calorie history estimated from macros.
+
+| Key | Action |
+| --- | --- |
+| `1`–`4`, `←` / `→` | Switch range: 7 days, 30 days, 90 days, 1 year |
+| `u` | Switch weight between lb and kg. Set `LAKE_WEIGHT_UNIT=kg` to start in kg. |
+| `r` | Reload from Supabase |
+| `q` | Quit |

@@ -40,13 +40,13 @@ func login(c *client) error {
 }
 
 func run(args []string) error {
-	const usage = "Usage: lake <login|tasks|notes|stream|bible> [reference]"
+	const usage = "Usage: lake <login|tasks|notes|stream|health|bible> [reference]"
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "-h" || args[0] == "--help")) {
 		fmt.Println(usage)
 		return nil
 	}
 	command := args[0]
-	if command != "bible" && (len(args) != 1 || (command != "login" && command != "tasks" && command != "notes" && command != "stream")) {
+	if command != "bible" && (len(args) != 1 || (command != "login" && command != "tasks" && command != "notes" && command != "stream" && command != "health")) {
 		return errors.New(usage)
 	}
 	home, err := os.UserHomeDir()
@@ -72,6 +72,8 @@ func run(args []string) error {
 		model = newNotes(c)
 	case "stream":
 		model = newStream(c)
+	case "health":
+		model = newHealth(c)
 	case "bible":
 		model = newBible(c, strings.Join(args[1:], " "))
 	}
