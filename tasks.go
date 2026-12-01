@@ -23,6 +23,7 @@ type task struct {
 	DoDate    string    `json:"do_date"`
 	DueDate   string    `json:"due_date"`
 	Status    string    `json:"status"`
+	Areas     []string  `json:"areas"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Metadata  metadata  `json:"metadata"`
 }
@@ -33,8 +34,32 @@ type tasksLoaded struct {
 	err      error
 }
 
-const completedView = 3
-const firstProject = completedView + 1
+// Sidebar views, in Things order. Projects follow logbookView.
+const (
+	inboxView = iota
+	todayView
+	upcomingView
+	anytimeView
+	somedayView
+	logbookView
+	firstProject
+)
+
+var viewNames = []string{"Inbox", "Today", "Upcoming", "Anytime", "Someday", "Logbook"}
+
+// Someday is a placeholder flag until there is a way to set it from the TUI.
+func (t task) someday() bool { return metadataValue[bool](t.Metadata, "someday") }
+
+// nextDate is the earliest future do or due date, or "" if neither is after today.
+func (t task) nextDate(today string) string {
+	next := ""
+	for _, d := range []string{t.DoDate, t.DueDate} {
+		if d > today && (next == "" || d < next) {
+			next = d
+		}
+	}
+	return next
+}
 
 type taskChanged struct {
 	err          error
@@ -72,7 +97,7 @@ func (m *tasksModel) load() tea.Cmd {
 		if err != nil {
 			return tasksLoaded{err: err}
 		}
-		tasks, err := listRows[task](m.api, "tasks", "id,title,project_id,do_date,due_date,status,updated_at,metadata", "due_date.asc.nullslast,id.asc", nil)
+		tasks, err := listRows[task](m.api, "tasks", "id,title,project_id,do_date,due_date,status,areas,updated_at,metadata", "due_date.asc.nullslast,id.asc", nil)
 		return tasksLoaded{projects, tasks, err}
 	}
 }
@@ -89,52 +114,79 @@ func (m *tasksModel) activeProjects() []project {
 	return active
 }
 
-func (m *tasksModel) projectID() string {
-	if m.side < firstProject {
-		return ""
-	}
+func (m *tasksModel) projectID() string { return m.sideProjectID(m.side) }
+
+func (m *tasksModel) sideProjectID(side int) string {
 	active := m.activeProjects()
-	if m.side-firstProject >= len(active) {
+	if side < firstProject || side-firstProject >= len(active) {
 		return ""
 	}
-	return active[m.side-firstProject].ID
+	return active[side-firstProject].ID
 }
 
-func (m *tasksModel) visible() []task {
-	today := time.Now().Format(time.DateOnly)
-	projectID := m.projectID()
-	var visible []task
-	for _, task := range m.tasks {
-		done := task.Status == "done"
-		if (m.side == completedView && !done) || (done && m.side != completedView && (projectID == "" || !m.showDone)) {
-			continue
-		}
-		switch m.side {
-		case 0:
-			if task.ProjectID != "" {
-				continue
-			}
-		case 1:
-			if (task.DoDate == "" || task.DoDate > today) && (task.DueDate == "" || task.DueDate > today) {
-				continue
-			}
-		case 2, completedView:
-		default:
-			if task.ProjectID != projectID {
-				continue
-			}
-		}
-		visible = append(visible, task)
+func (m *tasksModel) visible() []task { return m.visibleIn(m.side) }
+
+func (m *tasksModel) inView(t task, side int, today string) bool {
+	done, someday := t.Status == "done", t.someday()
+	dueToday := (t.DoDate != "" && t.DoDate <= today) || (t.DueDate != "" && t.DueDate <= today)
+	switch side {
+	case inboxView:
+		return !done && !someday && t.ProjectID == "" && t.DoDate == ""
+	case todayView:
+		return !done && !someday && dueToday
+	case upcomingView:
+		return !done && !someday && !dueToday && t.nextDate(today) != ""
+	case anytimeView:
+		return !done && !someday && !m.inView(t, inboxView, today) && (t.DoDate == "" || t.DoDate <= today)
+	case somedayView:
+		return !done && someday
+	case logbookView:
+		return done
 	}
-	if m.side == completedView {
-		slices.SortFunc(visible, func(a, b task) int {
+	return t.ProjectID == m.sideProjectID(side) && (!done || m.showDone)
+}
+
+func (m *tasksModel) visibleIn(side int) []task {
+	today := time.Now().Format(time.DateOnly)
+	var visible []task
+	for _, t := range m.tasks {
+		if m.inView(t, side, today) {
+			visible = append(visible, t)
+		}
+	}
+	switch side {
+	case logbookView:
+		slices.SortStableFunc(visible, func(a, b task) int {
 			if order := b.UpdatedAt.Compare(a.UpdatedAt); order != 0 {
 				return order
 			}
 			return strings.Compare(a.ID, b.ID)
 		})
+	case upcomingView:
+		slices.SortStableFunc(visible, func(a, b task) int { return strings.Compare(a.nextDate(today), b.nextDate(today)) })
+	}
+	if side < firstProject {
+		// Group by area, keeping each view's order within a group; tasks without an area go last.
+		slices.SortStableFunc(visible, func(a, b task) int {
+			ka, kb := areaHeading(a), areaHeading(b)
+			if (ka == "") != (kb == "") {
+				return strings.Compare(kb, ka)
+			}
+			return strings.Compare(ka, kb)
+		})
 	}
 	return visible
+}
+
+// areaHeading names a task's area group; a task in several areas gets a combined group.
+func areaHeading(t task) string {
+	var names []string
+	for _, a := range t.Areas {
+		if a = strings.TrimSpace(a); a != "" {
+			names = append(names, strings.ToUpper(a[:1])+a[1:])
+		}
+	}
+	return strings.Join(names, " · ")
 }
 
 func (m *tasksModel) write(table, id string, body map[string]any, action string) tea.Cmd {
@@ -155,12 +207,13 @@ func (m *tasksModel) changeStatus(index int, status string, undo bool) tea.Cmd {
 		m.tasks[index].UpdatedAt = time.Now()
 	}
 	if undo {
-		i := slices.IndexFunc(m.visible(), func(t task) bool { return t.ID == previous.ID })
-		if i < 0 {
-			m.side = 2
-			i = slices.IndexFunc(m.visible(), func(t task) bool { return t.ID == previous.ID })
+		find := func() int { return slices.IndexFunc(m.visible(), func(t task) bool { return t.ID == previous.ID }) }
+		i := find()
+		for side := 0; i < 0 && side < firstProject+len(m.activeProjects()); side++ {
+			m.side = side
+			i = find()
 		}
-		m.cursor = i
+		m.cursor = max(0, i)
 	}
 	m.cursor = moveCursor(m.cursor, 0, len(m.visible()))
 	m.busy = true
@@ -197,8 +250,7 @@ func (m *tasksModel) edit(t task) tea.Cmd {
 	return cmd
 }
 
-func (m *tasksModel) projectProgress(id string, width int) string {
-	done, total := 0, 0
+func (m *tasksModel) projectCounts(id string) (done, total, percent int) {
 	for _, t := range m.tasks {
 		if t.ProjectID == id {
 			total++
@@ -207,10 +259,30 @@ func (m *tasksModel) projectProgress(id string, width int) string {
 			}
 		}
 	}
-	percent := 0
 	if total > 0 {
 		percent = 100 * done / total
 	}
+	return done, total, percent
+}
+
+// sidebarProject renders a project row with a Things-style progress pie and count.
+func (m *tasksModel) sidebarProject(p project, width int) string {
+	done, total, percent := m.projectCounts(p.ID)
+	pie := "○"
+	switch {
+	case percent == 100:
+		pie = "●"
+	case percent > 0:
+		pie = []string{"◔", "◑", "◕"}[percent*3/100]
+	}
+	count := muted.Render(fmt.Sprintf("%d/%d", done, total))
+	name := clip(safeText(p.Name), max(1, width-8-lipWidth(count)))
+	gap := max(1, width-4-lipWidth(pie)-1-lipWidth(name)-lipWidth(count))
+	return accent.Render(pie) + " " + name + strings.Repeat(" ", gap) + count
+}
+
+func (m *tasksModel) projectProgress(id string, width int) string {
+	done, total, percent := m.projectCounts(id)
 	label := fmt.Sprintf(" %d/%d · %d%%", done, total, percent)
 	cells := min(10, max(1, width-2-lipWidth(label)))
 	filled := cells * percent / 100
@@ -420,48 +492,71 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *tasksModel) View() string {
 	lw, rw, rows := m.sizes()
-	left := []string{muted.Render("VIEWS")}
-	names := []string{"Inbox", "Today", "All Open", "Completed", "────────"}
+	names := slices.Clone(viewNames)
+	names = append(names, "", muted.Render("PROJECTS"))
 	for _, p := range m.activeProjects() {
-		names = append(names, safeText(p.Name))
+		names = append(names, m.sidebarProject(p, lw))
 	}
 	selected := m.side
 	if selected >= firstProject {
-		selected++
+		selected += 2
 	}
-	for i := startRow(selected, rows); i < min(len(names), startRow(selected, rows)+rows); i++ {
+	var left []string
+	for i := startRow(selected, rows+1); i < min(len(names), startRow(selected, rows+1)+rows+1); i++ {
 		left = append(left, row(names[i], i, selected, lw))
 	}
 	projects := map[string]string{}
 	for _, p := range m.projects {
 		projects[p.ID] = safeText(p.Name)
 	}
-	right := []string{muted.Render("OPEN TASKS")}
+	// cw is the text width inside the pane's padding.
+	cw := rw - 2
 	id := m.projectID()
-	switch {
-	case id != "":
-		right = []string{accent.Render(clip(projects[id], rw)), muted.Render(clip(m.projectProgress(id, rw), rw))}
+	var right []string
+	if id != "" {
+		right = []string{accent.Render(clip(projects[id], cw)), muted.Render(clip(m.projectProgress(id, cw), cw))}
 		rows--
-	case m.side == completedView:
-		right[0] = muted.Render("COMPLETED")
+	} else {
+		right = []string{muted.Render(strings.ToUpper(viewNames[min(m.side, len(viewNames)-1)]))}
 	}
 	tasks := m.visible()
 	if len(tasks) == 0 {
 		right = append(right, muted.Render("No tasks"))
 	}
 	today := time.Now().Format(time.DateOnly)
-	for i := startRow(m.cursor, rows); i < min(len(tasks), startRow(m.cursor, rows)+rows); i++ {
-		t := tasks[i]
-		metadata := ""
+	var lines []string
+	cursorLine := 0
+	for i, t := range tasks {
+		if id == "" && (i == 0 || areaHeading(t) != areaHeading(tasks[i-1])) {
+			heading := areaHeading(t)
+			if heading == "" {
+				heading = "No Area"
+			}
+			if i > 0 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, "  "+areaHeader.Render(clip(safeText(heading), cw-2)))
+		}
+		var details []string
+		if t.DoDate > today {
+			details = append(details, muted.Render("do "+safeText(t.DoDate)))
+		}
 		if t.DueDate != "" {
 			style := muted
 			if t.DueDate < today {
 				style = accent
 			}
-			metadata = "  " + style.Render(safeText(t.DueDate))
+			details = append(details, style.Render(safeText(t.DueDate)))
 		}
-		if name := projects[t.ProjectID]; name != "" && (m.side >= 1 && m.side <= completedView) {
-			metadata += "  " + muted.Render("["+clip(name, max(1, rw/4))+"]")
+		if name := projects[t.ProjectID]; name != "" && id == "" {
+			details = append(details, muted.Render("["+clip(name, max(1, cw/4))+"]"))
+		}
+		if heading := areaHeading(t); heading != "" && id != "" {
+			details = append(details, area.Render(clip(safeText(heading), max(1, cw/4))))
+		}
+		metadata := ""
+		if len(details) > 0 {
+			metadata = "  " + strings.Join(details, "  ")
 		}
 		checkbox := "[ ] "
 		if t.Status == "done" {
@@ -471,11 +566,16 @@ func (m *tasksModel) View() string {
 			checkbox += muted.Render("≡ ")
 		}
 		title := checkbox + safeText(t.Title)
-		if lipWidth(metadata)+8 < rw {
-			title = clip(title, rw-2-lipWidth(metadata)) + metadata
+		if lipWidth(metadata)+8 < cw-2 {
+			title = clip(title, cw-2-lipWidth(metadata)) + metadata
 		}
-		right = append(right, row(title, i, m.cursor, rw))
+		if i == m.cursor {
+			cursorLine = len(lines)
+		}
+		lines = append(lines, row(title, i, m.cursor, cw))
 	}
+	start := startRow(cursorLine, rows)
+	right = append(right, lines[start:min(len(lines), start+rows)]...)
 	content := strings.Join(right, "\n")
 	if m.modal != nil {
 		content = m.modal.view(rw)

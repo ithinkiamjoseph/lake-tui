@@ -11,8 +11,10 @@ import (
 )
 
 var (
-	accent = lipgloss.NewStyle().Foreground(lipgloss.Color("#FE5000"))
-	muted  = lipgloss.NewStyle().Foreground(lipgloss.Color("#929292"))
+	accent     = lipgloss.NewStyle().Foreground(lipgloss.Color("#FE5000"))
+	muted      = lipgloss.NewStyle().Foreground(lipgloss.Color("#929292"))
+	area       = lipgloss.NewStyle().Foreground(lipgloss.Color("#6FA8DC"))
+	areaHeader = area.Bold(true)
 )
 
 type frame struct {

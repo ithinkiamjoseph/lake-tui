@@ -117,24 +117,24 @@ func TestTaskUndoAndCompleted(t *testing.T) {
 		m.Update(cmd())
 		m.Update(tasksLoaded{tasks: tasks})
 	}
-	m.side = completedView
+	m.side = logbookView
 	if got := m.visible(); len(got) != 3 || got[0].ID != "second" || got[2].ID != "old" {
 		t.Fatalf("unexpected completed ordering: %v", got)
 	}
 	fail = true
 	cmd := press(m, "u")
-	if m.side != 2 || m.visible()[m.cursor].ID != "second" {
+	if m.side != inboxView || m.visible()[m.cursor].ID != "second" {
 		t.Fatal("undo did not immediately reveal task")
 	}
 	m.Update(cmd())
-	if m.side != completedView || m.tasks[1].Status != "done" || len(m.completed) != 2 {
+	if m.side != logbookView || m.tasks[1].Status != "done" || len(m.completed) != 2 {
 		t.Fatal("failed undo was not rolled back")
 	}
 	fail = false
 	cmd = press(m, "u")
 	m.Update(cmd())
 	m.Update(tasksLoaded{tasks: tasks})
-	m.side = completedView
+	m.side = logbookView
 	m.cursor = 0
 	cmd = press(m, " ")
 	m.Update(cmd())
@@ -295,4 +295,47 @@ func TestCaptureSecretConfigAndOverride(t *testing.T) {
 		}
 		t.Setenv("LAKE_CAPTURE_SECRET", "override")
 	}
+}
+
+func TestThingsViewsAndSidebar(t *testing.T) {
+	today := time.Now()
+	day := func(offset int) string { return today.AddDate(0, 0, offset).Format(time.DateOnly) }
+	m := &tasksModel{frame: frame{width: 120, height: 30}, projects: []project{{ID: "p", Name: "Garden", Status: "active"}}, tasks: []task{
+		{ID: "inbox", Status: "todo", Areas: []string{"personal"}},
+		{ID: "today", Status: "todo", DoDate: day(0), ProjectID: "p"},
+		{ID: "later", Status: "todo", DoDate: day(5)},
+		{ID: "soon", Status: "todo", DueDate: day(2), ProjectID: "p"},
+		{ID: "any", Title: strings.Repeat("long title ", 12), Status: "todo", ProjectID: "p", Areas: []string{"homelife"}},
+		{ID: "maybe", Status: "todo", Metadata: metadata{"someday": json.RawMessage("true")}},
+		{ID: "done", Status: "done", ProjectID: "p"},
+	}}
+	want := map[int]string{inboxView: "inbox", todayView: "today", upcomingView: "soon later",
+		anytimeView: "any today soon", somedayView: "maybe", logbookView: "done", firstProject: "today soon any"}
+	for side, ids := range want {
+		var got []string
+		for _, t := range m.visibleIn(side) {
+			got = append(got, t.ID)
+		}
+		if strings.Join(got, " ") != ids {
+			t.Errorf("view %d = %v, want %s", side, got, ids)
+		}
+	}
+	view := m.View()
+	for _, s := range []string{"Upcoming", "Someday", "Logbook", "PROJECTS", "◔ Garden", "1/4", "Personal"} {
+		if !strings.Contains(view, s) {
+			t.Errorf("view missing %q:\n%s", s, view)
+		}
+	}
+	m.side = anytimeView
+	view = m.View()
+	lines := strings.Split(view, "\n")
+	if !strings.Contains(view, "Homelife") || !strings.Contains(view, "No Area") || !strings.Contains(lines[3], "[Garden]") ||
+		strings.Contains(lines[4], "long") {
+		t.Errorf("anytime should group by area without wrapping rows:\n%s", view)
+	}
+	m.side = firstProject
+	if view := m.View(); strings.Contains(view, "No Area") || !strings.Contains(view, "Homelife") {
+		t.Errorf("project view should show areas on rows, not headings:\n%s", view)
+	}
+	m.side = anytimeView
 }
