@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,7 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const noteColumns = "id,title,content,note_type,areas,topics,metadata,created_at,updated_at"
+const noteColumns = "id,title,content,note_type,areas,topics,project_id,tags,metadata,created_at,updated_at"
 const noteOrder = "updated_at.desc,id.asc"
 const noteSaveDelay = 1500 * time.Millisecond
 
@@ -29,6 +30,8 @@ type note struct {
 	Type      string    `json:"note_type"`
 	Areas     []string  `json:"areas"`
 	Topics    []string  `json:"topics"`
+	ProjectID *string   `json:"project_id"`
+	Tags      []string  `json:"tags"`
 	Metadata  metadata  `json:"metadata"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -96,6 +99,12 @@ type noteDraft struct {
 	saving, pinning         bool
 	editorFiles             []string
 	saveError               string
+	// Front matter: what the buffer says, the note's links, and what the block showed.
+	front        frontMatter
+	related      []noteLink
+	shownRelated []string
+	shownProject bool
+	frontWarning string
 }
 
 func (d *noteDraft) dirty() bool {
@@ -103,9 +112,11 @@ func (d *noteDraft) dirty() bool {
 }
 
 type notesLoaded struct {
-	notes   []note
-	dailyID string
-	err     error
+	notes    []note
+	projects []project
+	links    []noteLink
+	dailyID  string
+	err      error
 }
 type dailyLoaded struct {
 	note note
@@ -117,8 +128,10 @@ type noteSaveTick struct {
 }
 type noteSaved struct {
 	noteSaveTick
-	row note
-	err error
+	row            note
+	plan           frontPlan
+	added, removed []noteLink
+	err            error
 }
 type notePinned struct {
 	draft  *noteDraft
@@ -148,6 +161,7 @@ type notesModel struct {
 	frame
 	api                  *client
 	notes                []*noteDraft
+	projects             []project
 	active               *noteDraft
 	editor               textarea.Model
 	search               textinput.Model
@@ -182,16 +196,28 @@ func (m *notesModel) Init() tea.Cmd {
 		if err != nil {
 			return notesLoaded{err: err}
 		}
+		loaded := notesLoaded{notes: notes}
+		loaded.projects, err = listRows[project](api, "projects", "id,name,status", "name.asc,id.asc", nil)
+		if err == nil {
+			loaded.links, err = api.noteLinks()
+		}
+		if err != nil {
+			loaded.err = fmt.Errorf("front matter unavailable: %w", err)
+		}
 		for _, n := range notes {
 			if n.dailyDate() == date {
-				return notesLoaded{notes: notes, dailyID: n.ID}
+				loaded.dailyID = n.ID
+				return loaded
 			}
 		}
 		daily, err := api.dailyNote(date)
 		if err == nil {
-			notes = append(notes, daily)
+			loaded.notes = append(loaded.notes, daily)
+			loaded.dailyID = daily.ID
+		} else {
+			loaded.err = err
 		}
-		return notesLoaded{notes: notes, dailyID: daily.ID, err: err}
+		return loaded
 	}
 }
 
@@ -232,13 +258,20 @@ func (m *notesModel) focusEditor() tea.Cmd {
 	return m.editor.Focus()
 }
 
+// focusList moves focus from the editor to the notes list, revealing it if hidden.
+func (m *notesModel) focusList() {
+	m.right, m.collapsed = false, false
+	m.editor.Blur()
+	m.resize()
+}
+
 func (m *notesModel) show(d *noteDraft) {
 	if d != m.active {
 		m.active = d
 		m.scroll = 0
 		m.editor.Reset()
 		if d != nil {
-			m.editor.SetValue(strings.ReplaceAll(d.Content, "\r\n", "\n"))
+			m.editor.SetValue(m.frontBuffer(d))
 		}
 	}
 }
@@ -283,9 +316,10 @@ func (m *notesModel) openToday() tea.Cmd {
 	})
 }
 
-func (m *notesModel) revise(content string) noteSaveTick {
+func (m *notesModel) revise(buffer string) noteSaveTick {
 	d := m.active
-	d.Content = content
+	front, content := splitFrontMatter(buffer)
+	d.front, d.Content = front, content
 	if d.dailyDate() == "" {
 		d.Title = autoNoteTitle(content)
 	}
@@ -303,24 +337,68 @@ func (m *notesModel) save(d *noteDraft) tea.Cmd {
 	}
 	d.saving = true
 	d.queued = 0
+	plan := m.planFront(d)
+	if plan.warning != "" {
+		m.status = plan.warning
+	} else if d.frontWarning != "" && m.status == d.frontWarning {
+		m.status = ""
+	}
+	d.frontWarning = plan.warning
 	snapshot, revision, api := d.note, d.revision, m.api
 	return func() tea.Msg {
 		snapshot.UpdatedAt = time.Now().UTC()
+		saved := noteSaved{noteSaveTick: noteSaveTick{d, revision}, plan: plan}
 		var err error
 		if snapshot.ID == "" {
-			snapshot, err = api.insertNote(scratchNoteBody(snapshot.Title, snapshot.Content, metadata{}))
+			body := scratchNoteBody(snapshot.Title, snapshot.Content, metadata{})
+			maps.Copy(body, plan.fields)
+			snapshot, err = api.insertNote(body)
 		} else {
-			err = api.change("notes", snapshot.ID, map[string]any{
-				"title": snapshot.Title, "content": snapshot.Content, "updated_at": snapshot.UpdatedAt,
-			})
+			body := map[string]any{"title": snapshot.Title, "content": snapshot.Content, "updated_at": snapshot.UpdatedAt}
+			maps.Copy(body, plan.fields)
+			err = api.change("notes", snapshot.ID, body)
 		}
-		return noteSaved{noteSaveTick{d, revision}, snapshot, err}
+		for _, l := range plan.remove {
+			if err == nil {
+				if err = api.unlink(l.ID); err == nil {
+					saved.removed = append(saved.removed, l)
+				}
+			}
+		}
+		for _, other := range plan.add {
+			if err == nil {
+				var l noteLink
+				if l, err = api.linkNotes(snapshot.ID, other); err == nil {
+					saved.added = append(saved.added, l)
+				}
+			}
+		}
+		saved.row, saved.err = snapshot, err
+		return saved
+	}
+}
+
+// applyLinks records link changes on both notes they join.
+func (m *notesModel) applyLinks(added, removed []noteLink) {
+	for _, n := range m.notes {
+		n.related = slices.DeleteFunc(n.related, func(l noteLink) bool {
+			return slices.ContainsFunc(removed, func(r noteLink) bool { return r.ID == l.ID })
+		})
+		for _, l := range added {
+			if n.ID != "" && (l.FromID == n.ID || l.ToID == n.ID) {
+				n.related = append(n.related, l)
+			}
+		}
 	}
 }
 
 func (m *notesModel) savedNote(msg noteSaved) tea.Cmd {
 	d := msg.draft
 	d.saving = false
+	if d.ID == "" && msg.row.ID != "" {
+		d.ID = msg.row.ID
+	}
+	m.applyLinks(msg.added, msg.removed)
 	if msg.err != nil {
 		m.status = resultStatus(msg.err, "")
 		if len(d.editorFiles) > 0 {
@@ -341,10 +419,20 @@ func (m *notesModel) savedNote(msg noteSaved) tea.Cmd {
 		m.status = ""
 	}
 	d.saveError = ""
-	if d.ID == "" {
-		d.ID, d.Type, d.Areas, d.Topics = msg.row.ID, msg.row.Type, msg.row.Areas, msg.row.Topics
+	if d.CreatedAt.IsZero() {
+		d.Type, d.Areas, d.Topics = msg.row.Type, msg.row.Areas, msg.row.Topics
 		d.CreatedAt, d.Metadata = msg.row.CreatedAt, msg.row.Metadata
 	}
+	if msg.plan.project != nil {
+		d.ProjectID, d.shownProject = msg.plan.project, *msg.plan.project != ""
+		if !d.shownProject {
+			d.ProjectID = nil
+		}
+	}
+	if msg.plan.tags != nil {
+		d.Tags = msg.plan.tags
+	}
+	d.shownRelated = msg.plan.shown
 	d.saved, d.UpdatedAt = msg.revision, msg.row.UpdatedAt
 	if d.saved == d.revision {
 		for _, path := range d.editorFiles {
@@ -413,7 +501,7 @@ func (m *notesModel) editExternally() tea.Cmd {
 		return nil
 	}
 	return m.flushBefore([]*noteDraft{m.active}, func() tea.Cmd {
-		cmd, err := editMarkdown(m.active.Content, func(content, path string, err error) tea.Msg {
+		cmd, err := editMarkdown(m.editor.Value(), func(content, path string, err error) tea.Msg {
 			return editorClosed{content, path, err}
 		})
 		m.status = resultStatus(err, "")
@@ -498,9 +586,7 @@ func (m *notesModel) key(key tea.KeyMsg) (bool, tea.Cmd) {
 	if m.right {
 		switch name {
 		case "esc":
-			m.right, m.collapsed = false, false
-			m.editor.Blur()
-			m.resize()
+			m.focusList()
 			return true, nil
 		case "enter", "ctrl+x", "tab", "shift+tab":
 			if m.active != nil {
@@ -573,12 +659,18 @@ func (m *notesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case notesLoaded:
 		m.busy = false
 		m.status = resultStatus(msg.err, "")
+		m.projects = msg.projects
+		var daily *noteDraft
 		for _, n := range msg.notes {
 			d := &noteDraft{note: n}
 			m.notes = append(m.notes, d)
 			if n.ID == msg.dailyID {
-				m.show(d)
+				daily = d
 			}
+		}
+		m.applyLinks(msg.links, nil)
+		if daily != nil {
+			m.show(daily)
 		}
 		if m.active != nil {
 			return m, m.focusEditor()
@@ -626,7 +718,7 @@ func (m *notesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "Draft kept at " + msg.path + " · " + resultStatus(msg.err, "")
 			return m, m.focusEditor()
 		}
-		if msg.content == m.active.Content {
+		if msg.content == m.editor.Value() {
 			_ = os.Remove(msg.path)
 			return m, m.focusEditor()
 		}
@@ -806,7 +898,10 @@ func (m *notesModel) View() string {
 		}
 		canvas = lipgloss.JoinHorizontal(lipgloss.Top, pane(strings.Join(left, "\n"), lw, !m.right), canvas)
 	}
-	footer := "^T Today  ^N New  ^X Task  ^B Sidebar  ^S Save  ^F File  ^E Nvim  ^Q Quit"
+	footer := "Esc Notes list  ^T Today  ^N New  ^P Pin  ^X Task  ^B Sidebar  ^S Save  ^F File  ^E Nvim  ^Q Quit"
+	if !m.right {
+		footer = "j/k Select  Enter Edit  / Search  p Pin  d Delete  ^N New  ^T Today  ^B Hide list  ^Q Quit"
+	}
 	return canvas + "\n" + muted.Render(ansi.Truncate(safeText(m.footerStatus()), m.width, "…")) +
 		"\n" + muted.Render(ansi.Truncate(footer, m.width, "…"))
 }

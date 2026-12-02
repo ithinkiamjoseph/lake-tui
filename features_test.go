@@ -168,6 +168,9 @@ func TestProjectProgressAndVisibility(t *testing.T) {
 
 func TestNotesPinOrderAndSidebarLabel(t *testing.T) {
 	c := testClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/rest/v1/projects" || r.URL.Path == "/rest/v1/links" {
+			return response(200, "[]")
+		}
 		if r.URL.Query().Get("order") != "updated_at.desc,id.asc" || !strings.Contains(r.URL.Query().Get("select"), "metadata") {
 			t.Fatalf("unexpected list query %s", r.URL)
 		}

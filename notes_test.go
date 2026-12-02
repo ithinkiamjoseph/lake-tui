@@ -91,6 +91,9 @@ func TestNotesStartupCreatesAndFocusesDaily(t *testing.T) {
 	const date = "2026-11-30"
 	var requests []string
 	c := testClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/rest/v1/projects" || r.URL.Path == "/rest/v1/links" {
+			return response(200, "[]")
+		}
 		filter := r.URL.Query().Get("metadata->>daily_date")
 		requests = append(requests, r.Method+" "+filter)
 		if r.Header.Get("Accept-Profile") != "core" || r.Header.Get("Content-Profile") != "core" ||
@@ -144,6 +147,14 @@ func TestNotesCanvasFocusAndQuitFlush(t *testing.T) {
 	if m.collapsed || m.editor.Focused() {
 		t.Fatal("Escape did not reveal and focus the sidebar")
 	}
+	if !strings.Contains(m.View(), "Enter Edit") {
+		t.Fatal("list footer does not explain how to return to the editor")
+	}
+	press(m, "i")
+	if !m.editor.Focused() || !strings.Contains(m.View(), "Esc Notes list") {
+		t.Fatal("i did not return to the editor")
+	}
+	noteKey(m, tea.KeyEsc)
 	press(m, "i")
 	if cmd := press(m, "Draft"); cmd == nil || !m.active.dirty() || m.active.Content != "Draft" {
 		t.Fatal("typing did not queue a debounce or update the canvas")

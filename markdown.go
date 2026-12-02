@@ -278,6 +278,7 @@ func splitAtWidth(s string, width int) (string, string) {
 // rows line up with how the textarea moves the cursor.
 func renderNoteEditor(editor textarea.Model, width, height int, scroll *int) string {
 	lines := strings.Split(editor.Value(), "\n")
+	front, _ := splitFrontMatter(editor.Value())
 	focused, cursorLine, info := editor.Focused(), editor.Line(), editor.LineInfo()
 	var rows []string
 	cursorRow, code := -1, false
@@ -303,6 +304,9 @@ func renderNoteEditor(editor textarea.Model, width, height int, scroll *int) str
 				}
 				rows = append(rows, ansi.Truncate(string(text[:col])+cursor.View()+after, width, ""))
 			}
+		} else if i < front.lines {
+			rows = append(rows, ansi.Truncate(renderFrontLine(safeText(line)), width, ""))
+			continue
 		} else {
 			rows = append(rows, renderMarkdownLine(line, width, code || fence)...)
 		}
@@ -360,4 +364,13 @@ func editorWrap(runes []rune, width int) [][]rune {
 		lines[row] = append(lines[row], []rune(strings.Repeat(" ", spaces+1))...)
 	}
 	return lines
+}
+
+// renderFrontLine dims front matter so it reads as fields, not note text.
+func renderFrontLine(line string) string {
+	key, value, ok := strings.Cut(line, ":")
+	if !ok {
+		return muted.Render(line)
+	}
+	return area.Render(key+":") + mdPlain.Render(value)
 }
