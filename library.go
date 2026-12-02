@@ -336,6 +336,9 @@ func (m *libraryModel) saveFound(it libraryItem, found libraryMatch) tea.Cmd {
 	if found.Year > 0 {
 		meta["year"] = found.Year
 	}
+	if it.image() == "" && found.Image != "" {
+		meta["image"] = found.Image
+	}
 	api := m.api
 	return func() tea.Msg {
 		var err error
@@ -668,10 +671,11 @@ func (m *libraryModel) detail(it libraryItem, width int) []string {
 // foundView previews a match before it's saved.
 func (m *libraryModel) foundView(it libraryItem, width int) []string {
 	f := m.found[m.pick]
-	lines := []string{
-		muted.Render(fmt.Sprintf("FOUND ON %s · %d of %d", strings.ToUpper(f.Source), m.pick+1, len(m.found))),
-		accent.Bold(true).Render(clip(safeText(f.Title), width)),
+	lines := []string{muted.Render(fmt.Sprintf("FOUND ON %s · %d of %d", strings.ToUpper(f.Source), m.pick+1, len(m.found)))}
+	if f.Image != "" {
+		lines = append(append(lines, m.imageLines(f.Image, width)...), "")
 	}
+	lines = append(lines, accent.Bold(true).Render(clip(safeText(f.Title), width)))
 	var subtitle []string
 	if f.Year > 0 {
 		subtitle = append(subtitle, strconv.Itoa(f.Year))
@@ -700,10 +704,15 @@ func (m *libraryModel) foundView(it libraryItem, width int) []string {
 	if it.URL == "" && f.URL != "" {
 		fills = append(fills, "link")
 	}
-	note := "Saves the description, details and year. Your title and notes stay as they are."
-	if len(fills) > 0 {
-		note = "Saves the description, details, year and " + strings.Join(fills, " and ") + ". Your title and notes stay as they are."
+	if it.image() == "" && f.Image != "" {
+		fills = append(fills, "image")
 	}
+	saves := append([]string{"description", "details", "year"}, fills...)
+	kept := "title and notes"
+	if it.image() != "" {
+		kept = "title, notes and image"
+	}
+	note := "Saves the " + strings.Join(saves[:len(saves)-1], ", ") + " and " + saves[len(saves)-1] + ". Your " + kept + " stay as they are."
 	return append(lines, "", muted.Render(note))
 }
 

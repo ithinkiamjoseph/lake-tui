@@ -164,11 +164,21 @@ func renderImage(img image.Image, width int) []string {
 	return lines
 }
 
-// imageCmd fetches the selected item's picture the first time it's shown.
+// imageCmd fetches the pictures on screen the first time they're shown:
+// the selected item's, and the one found online that's being previewed.
 func (m *libraryModel) imageCmd() tea.Cmd {
-	it, ok := m.selected()
-	link := it.image()
-	if !ok || link == "" {
+	var cmds []tea.Cmd
+	if it, ok := m.selected(); ok {
+		cmds = append(cmds, m.fetchLink(it.image()))
+	}
+	if m.found != nil {
+		cmds = append(cmds, m.fetchLink(m.found[m.pick].Image))
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *libraryModel) fetchLink(link string) tea.Cmd {
+	if link == "" {
 		return nil
 	}
 	if _, seen := m.images[link]; seen {

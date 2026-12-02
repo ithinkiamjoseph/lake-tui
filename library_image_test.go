@@ -96,3 +96,31 @@ func TestLibrarySavesAndShowsImageLink(t *testing.T) {
 		t.Fatalf("image state missing:\n%s", view)
 	}
 }
+
+func TestLookupsFindImages(t *testing.T) {
+	c := testClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "openlibrary.org/search.json":
+			if !strings.Contains(r.URL.Query().Get("fields"), "cover_i") {
+				t.Errorf("Open Library fields = %q", r.URL.Query().Get("fields"))
+			}
+			return response(200, `{"docs":[{"key":"/works/OL893415W","title":"Dune","author_name":["Frank Herbert"],"first_publish_year":1965,"cover_i":11481354},
+				{"key":"/works/OL2W","title":"Dune Messiah"}]}`)
+		case "api.tvmaze.com/search/shows":
+			return response(200, `[{"show":{"name":"Bluey","url":"https://www.tvmaze.com/shows/41821/bluey","image":{"medium":"https://static.tvmaze.com/m.jpg","original":"https://static.tvmaze.com/o.jpg"}}},
+				{"show":{"name":"Bluey Minisodes","image":null}}]`)
+		}
+		return response(404, `{}`)
+	})
+	books, err := openLibraryMatches(c, libraryItem{Title: "Dune"})
+	if err != nil || len(books) != 2 || books[0].Image != "https://covers.openlibrary.org/b/id/11481354-L.jpg" || books[1].Image != "" {
+		t.Fatalf("Open Library = %+v, %v", books, err)
+	}
+	shows, err := tvmazeMatches(c, libraryItem{Title: "Bluey"})
+	if err != nil || len(shows) != 2 || shows[0].Image != "https://static.tvmaze.com/o.jpg" || shows[1].Image != "" {
+		t.Fatalf("TVmaze = %+v, %v", shows, err)
+	}
+	if got := withoutTracking("https://upload.wikimedia.org/a.jpg?utm_source=x&utm_campaign=api"); got != "https://upload.wikimedia.org/a.jpg" {
+		t.Errorf("withoutTracking = %q", got)
+	}
+}

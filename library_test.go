@@ -63,14 +63,15 @@ func libraryFixture(t *testing.T) (*client, func() []string) {
 		q := r.URL.Query()
 		switch r.URL.Host {
 		case "en.wikipedia.org":
-			if q.Get("gsrsearch") != "Elf film" {
-				t.Errorf("Wikipedia search = %q", q.Get("gsrsearch"))
+			if q.Get("gsrsearch") != "Elf film" || q.Get("pilicense") != "any" || !strings.Contains(q.Get("prop"), "pageimages") {
+				t.Errorf("Wikipedia query = %v", q)
 			}
 			content, _ := json.Marshal(elfWikitext)
 			return response(200, `{"query":{"pages":[
 				{"index":2,"title":"Elf (disambiguation)","pageprops":{"disambiguation":""}},
 				{"index":3,"title":"Elf Bowling","description":"1998 video game","revisions":[{"slots":{"main":{"content":"{{Infobox video game\n| developer = NStorm\n}}"}}}]},
 				{"index":1,"title":"Elf (film)","description":"2003 American Christmas comedy film","fullurl":"https://en.wikipedia.org/wiki/Elf_(film)",
+				 "thumbnail":{"source":"https://example.test/Elf_movie.jpg?utm_source=en.wikipedia.org&utm_campaign=api"},
 				 "extract":"Elf is a 2003 American Christmas comedy film directed by Jon Favreau.","revisions":[{"slots":{"main":{"content":`+string(content)+`}}}]}]}}`)
 		case "example.test":
 		default:
@@ -174,7 +175,7 @@ func TestLibraryFindsDetailsOnline(t *testing.T) {
 	view := m.View()
 	// The film page fits a movie, so it's the only match; the game and disambiguation pages are left out.
 	for _, s := range []string{"FOUND ON WIKIPEDIA · 1 of 1", "Elf", "2003 · Jon Favreau", "Director    Jon Favreau", "Starring    Will Ferrell, James Caan, Zooey Deschanel, Mary Steenburgen, …",
-		"Runtime     97 minutes", "directed by Jon Favreau", "year and director and link"} {
+		"Runtime     97 minutes", "directed by Jon Favreau", "Saves the description, details, year, director, link and image. Your title and notes stay as they are.", "Image unavailable"} {
 		if !strings.Contains(view, s) {
 			t.Fatalf("preview missing %q:\n%s", s, view)
 		}
@@ -192,7 +193,7 @@ func TestLibraryFindsDetailsOnline(t *testing.T) {
 	if !strings.Contains(w[0], `"creator":"Jon Favreau"`) || !strings.Contains(w[0], `"url":"https://en.wikipedia.org/wiki/Elf_(film)"`) || strings.Contains(w[0], "title") {
 		t.Errorf("fields patch = %s", w[0])
 	}
-	for _, s := range []string{`"added_from":"mention"`, `"year":2003`, `"description":"Elf is a 2003`, `{"label":"Runtime","value":"97 minutes"}`, `"source":"Wikipedia"`} {
+	for _, s := range []string{`"added_from":"mention"`, `"year":2003`, `"description":"Elf is a 2003`, `{"label":"Runtime","value":"97 minutes"}`, `"source":"Wikipedia"`, `"image":"https://example.test/Elf_movie.jpg"`} {
 		if !strings.Contains(w[1], s) {
 			t.Errorf("metadata patch missing %s: %s", s, w[1])
 		}

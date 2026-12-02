@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"html"
@@ -15,8 +16,8 @@ import (
 // Library lookups read open, keyless sources: Open Library for books, TVmaze
 // for TV, and Wikipedia's summaries and infoboxes for everything.
 
-var lookupHosts = struct{ openLibrary, tvmaze, wikipedia string }{
-	"https://openlibrary.org", "https://api.tvmaze.com", "https://en.wikipedia.org",
+var lookupHosts = struct{ openLibrary, covers, tvmaze, wikipedia string }{
+	"https://openlibrary.org", "https://covers.openlibrary.org", "https://api.tvmaze.com", "https://en.wikipedia.org",
 }
 
 type libraryDetail struct {
@@ -32,6 +33,7 @@ type libraryMatch struct {
 	Year        int
 	Description string
 	URL         string
+	Image       string // a link to a cover or poster
 	Details     []libraryDetail
 }
 
@@ -124,7 +126,7 @@ func similarTitle(title string, it libraryItem) bool {
 
 func openLibraryMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 	query := url.Values{"title": {it.Title}, "limit": {"3"},
-		"fields": {"key,title,author_name,first_publish_year,number_of_pages_median,subject"}}
+		"fields": {"key,title,author_name,first_publish_year,number_of_pages_median,subject,cover_i"}}
 	if it.Creator != "" {
 		query.Set("author", it.Creator)
 	}
@@ -136,6 +138,7 @@ func openLibraryMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 			Year    int      `json:"first_publish_year"`
 			Pages   int      `json:"number_of_pages_median"`
 			Subject []string `json:"subject"`
+			Cover   int      `json:"cover_i"`
 		} `json:"docs"`
 	}
 	if err := c.getJSON(lookupHosts.openLibrary+"/search.json?"+query.Encode(), &reply); err != nil {
@@ -145,6 +148,9 @@ func openLibraryMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 	for _, d := range reply.Docs {
 		m := libraryMatch{Source: "Open Library", Title: d.Title, Year: d.Year, URL: lookupHosts.openLibrary + d.Key}
 		m.Creator = strings.Join(d.Authors[:min(2, len(d.Authors))], ", ")
+		if d.Cover > 0 {
+			m.Image = fmt.Sprintf("%s/b/id/%d-L.jpg", lookupHosts.covers, d.Cover)
+		}
 		if d.Pages > 0 {
 			m.detail("Pages", strconv.Itoa(d.Pages))
 		}
@@ -186,7 +192,11 @@ func tvmazeMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 			Ended     string   `json:"ended"`
 			Official  string   `json:"officialSite"`
 			Summary   string   `json:"summary"`
-			Network   *struct {
+			Image     *struct {
+				Medium   string `json:"medium"`
+				Original string `json:"original"`
+			} `json:"image"`
+			Network *struct {
 				Name string `json:"name"`
 			} `json:"network"`
 			WebChannel *struct {
@@ -204,6 +214,9 @@ func tvmazeMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 			Description: shorten(stripTags(s.Summary), 700)}
 		if s.Official != "" {
 			m.URL = s.Official
+		}
+		if s.Image != nil {
+			m.Image = cmp.Or(s.Image.Original, s.Image.Medium)
 		}
 		if s.Network != nil {
 			m.detail("Network", s.Network.Name)
@@ -252,13 +265,16 @@ var wikiFields = map[string][]struct{ key, label string }{
 }
 
 type wikiPage struct {
-	Index       int               `json:"index"`
-	Title       string            `json:"title"`
-	Extract     string            `json:"extract"`
-	Description string            `json:"description"`
-	URL         string            `json:"fullurl"`
-	PageProps   map[string]string `json:"pageprops"`
-	Revisions   []struct {
+	Index       int    `json:"index"`
+	Title       string `json:"title"`
+	Extract     string `json:"extract"`
+	Description string `json:"description"`
+	URL         string `json:"fullurl"`
+	Thumbnail   struct {
+		Source string `json:"source"`
+	} `json:"thumbnail"`
+	PageProps map[string]string `json:"pageprops"`
+	Revisions []struct {
 		Slots struct {
 			Main struct {
 				Content string `json:"content"`
@@ -276,7 +292,9 @@ func wikipediaMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 	query := url.Values{
 		"action": {"query"}, "format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 		"generator": {"search"}, "gsrsearch": {search}, "gsrlimit": {"8"},
-		"prop":    {"extracts|description|pageprops|info|revisions"},
+		"prop": {"extracts|description|pageprops|info|revisions|pageimages"},
+		// Posters and covers are usually non-free images, so ask for any license.
+		"piprop": {"thumbnail"}, "pithumbsize": {"500"}, "pilicense": {"any"}, "pilimit": {"max"},
 		"exintro": {"1"}, "explaintext": {"1"}, "exlimit": {"max"}, "ppprop": {"disambiguation"},
 		"inprop": {"url"}, "rvprop": {"content"}, "rvslots": {"main"},
 	}
@@ -301,7 +319,7 @@ func wikipediaMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 		}
 		name, fields := infobox(content)
 		m := libraryMatch{Source: "Wikipedia", Title: strings.TrimSpace(parenthetical.ReplaceAllString(p.Title, "")),
-			URL: p.URL, Description: shorten(p.Extract, 700)}
+			URL: p.URL, Image: withoutTracking(p.Thumbnail.Source), Description: shorten(p.Extract, 700)}
 		for _, key := range kind.creator {
 			if m.Creator = listHead(fields[key], 2); m.Creator != "" {
 				break
@@ -329,6 +347,22 @@ func wikipediaMatches(c *client, it libraryItem) ([]libraryMatch, error) {
 		return fits, nil
 	}
 	return others, nil
+}
+
+// withoutTracking drops utm_ parameters from a link.
+func withoutTracking(link string) string {
+	u, err := url.Parse(link)
+	if err != nil || u.RawQuery == "" {
+		return link
+	}
+	q := u.Query()
+	for key := range q {
+		if strings.HasPrefix(key, "utm_") {
+			q.Del(key)
+		}
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 var parenthetical = regexp.MustCompile(`\s*\([^)]*\)$`)
