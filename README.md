@@ -45,3 +45,17 @@ Run `lake health` for a dashboard of your Apple Health data in Lake's `core.dail
 | `u` | Switch weight between lb and kg. Set `LAKE_WEIGHT_UNIT=kg` to start in kg. |
 | `r` | Reload from Supabase |
 | `q` | Quit |
+
+## People
+
+Run `lake people` to browse everyone in Lake's `core.people` table, grouped into family, extended family and contacts. The right pane shows the selected person's details and notes.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Select a person |
+| `e`, `Enter` | Edit name, relationship, birthday, email, phone, address, aliases and role. `Tab` moves between fields; `←` / `→` changes the role. |
+| `n` | Edit the person's notes in `$EDITOR` |
+| `a` | Add a person. New people are private. |
+| `/` | Search by name, relationship, alias or email |
+| `r` | Reload from Supabase |
+| `q` | Quit |

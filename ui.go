@@ -90,6 +90,7 @@ type form struct {
 	choices       []string
 	focus, choice int
 	message, hint string
+	choiceLabel   string // shown before the choice, such as "Role"
 }
 
 func newForm(kind, title string, choices []string, labels ...string) *form {
@@ -156,10 +157,14 @@ func (f *form) view(width int) string {
 		lines = append(lines, clip(input.View(), width))
 	}
 	if len(f.choices) > 0 {
+		label := ""
+		if f.choiceLabel != "" {
+			label = f.choiceLabel + ": "
+		}
 		if f.focus == len(f.fields) {
-			lines = append(lines, accent.Render(clip("‹ "+safeText(f.choices[f.choice])+" ›", width)))
+			lines = append(lines, clip(label+accent.Render("‹ "+safeText(f.choices[f.choice])+" ›"), width))
 		} else {
-			lines = append(lines, clip(safeText(f.choices[f.choice]), width))
+			lines = append(lines, clip(label+safeText(f.choices[f.choice]), width))
 		}
 	}
 	if f.message != "" {
