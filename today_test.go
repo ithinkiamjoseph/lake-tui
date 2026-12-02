@@ -13,7 +13,9 @@ import (
 
 func todayFixture(t *testing.T, captured *[]string) *client {
 	today := dateOf(time.Now())
-	at := func(h, m int) string { return today.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute).Format(time.RFC3339) }
+	at := func(h, m int) string {
+		return today.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute).Format(time.RFC3339)
+	}
 	return testClient(func(r *http.Request) (*http.Response, error) {
 		q := r.URL.Query()
 		switch {
@@ -43,6 +45,14 @@ func todayFixture(t *testing.T, captured *[]string) *client {
 		case r.URL.Path == "/rest/v1/tasks":
 			return response(200, `[{"id":"t1","title":"Pay water bill","status":"todo","due_date":"`+today.AddDate(0, 0, -1).Format(time.DateOnly)+`","project_id":"p"},
 				{"id":"t2","title":"Next week","status":"todo","due_date":"`+today.AddDate(0, 0, 7).Format(time.DateOnly)+`"}]`)
+		case r.URL.Path == "/rest/v1/notes" && q.Get("metadata->>daily_date") == "eq."+today.Format(time.DateOnly):
+			return response(200, `[{"id":"d1","content":"Slept well. Big day.","updated_at":"`+at(7, 5)+`"}]`)
+		case r.URL.Path == "/rest/v1/daily_metrics":
+			if q.Get("metric_date") != "eq."+today.Format(time.DateOnly) || q.Get("person_id") != "is.null" {
+				return response(200, `[]`)
+			}
+			return response(200, `[{"metric":"weight_kg","value":80},{"metric":"steps","value":8412},{"metric":"hrv_ms","value":54},
+				{"metric":"protein_g","value":100},{"metric":"carbs_g","value":200},{"metric":"fat_g","value":50}]`)
 		case r.URL.Path == "/rest/v1/projects":
 			return response(200, `[{"id":"p","name":"House","status":"active"}]`)
 		}
@@ -58,7 +68,9 @@ func TestTodayShowsDayAndCaptures(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	m.Update(m.Init()())
 	view := m.View()
-	order := []string{"Today", "EVENTS · 1", "3pm–4pm", "Dentist", "Main St", "TASKS · 1", "Pay water bill", "overdue", "[House]",
+	m.pounds = true
+	order := []string{"Today", "176.4 lb · 8,412 steps · HRV 54 ms · ≈ 1,650 kcal · P 100g C 200g F 50g",
+		"≡ Daily note", "4 words · edited 7:05am", "EVENTS · 1", "3pm–4pm", "Dentist", "Main St", "TASKS · 1", "Pay water bill", "overdue", "[House]",
 		"CAPTURED · 2", "Idea for Lake: weekly review", "needs review", "Call Joe about the deck"}
 	at := 0
 	for _, s := range order {
@@ -72,7 +84,14 @@ func TestTodayShowsDayAndCaptures(t *testing.T) {
 		t.Error("a task due next week is on Today")
 	}
 
+	// The daily note row comes first; Enter or n asks to open that day's note.
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if msg, ok := cmd().(openDailyNote); !ok || msg.date != dateOf(time.Now()).Format(time.DateOnly) {
+		t.Fatalf("daily note link = %#v", msg)
+	}
+
 	// Selecting a capture shows its full text and where it went.
+	m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	if view := m.View(); !strings.Contains(view, "he said Tuesday") || !strings.Contains(view, "→ core.tasks · filed · from ring") {
@@ -80,8 +99,8 @@ func TestTodayShowsDayAndCaptures(t *testing.T) {
 	}
 
 	// Space on the task completes it and keeps it listed, checked.
-	m.cursor = 0
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m.cursor = 1
+	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeySpace})
 	m.Update(cmd())
 	if sent[0] != "PATCH eq.t1" || !strings.Contains(m.View(), "[x]") || m.status != "Task completed" {
 		t.Fatalf("check: %v %q", sent, m.status)
@@ -108,8 +127,8 @@ func TestTodayShowsDayAndCaptures(t *testing.T) {
 		t.Fatal("a stale load for the previous day was applied")
 	}
 	m.Update(cmd())
-	if strings.Contains(m.View(), "Pay water bill") {
-		t.Error("overdue tasks belong on today, not tomorrow")
+	if view := m.View(); strings.Contains(view, "Pay water bill") || strings.Contains(view, "♥") || !strings.Contains(view, "not started") {
+		t.Errorf("tomorrow should have no overdue tasks, health or daily note:\n%s", view)
 	}
 }
 
@@ -124,5 +143,33 @@ func TestCaptureCommand(t *testing.T) {
 	c.CaptureSecret = ""
 	if err := captureCommand(c, []string{"x"}); err == nil || !strings.Contains(err.Error(), "CAPTURE_SECRET") {
 		t.Fatalf("missing secret: %v", err)
+	}
+}
+
+func TestTodayDailyNoteOpensNotes(t *testing.T) {
+	t.Cleanup(func() { launched = false })
+	c, _ := homeClient(t)
+	m := newHome(c)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	notesAt := 2
+	// The link arrives before Notes has ever been opened: Notes opens, loads, then shows that date.
+	date := dateOf(time.Now()).AddDate(0, 0, -3).Format(time.DateOnly)
+	_, cmd := m.Update(openDailyNote{date})
+	settle(t, m, cmd)
+	notes := m.views[notesAt].(*notesModel)
+	if m.active != notesAt || notes.pendingDaily != "" || notes.active == nil || notes.active.dailyDate() != date {
+		t.Fatalf("notes not opened on the daily note: active %d, pending %q", m.active, notes.pendingDaily)
+	}
+	if m.views[0] != nil {
+		t.Fatal("the link reached Today, which would also open an editor")
+	}
+	count := 0
+	for _, d := range notes.notes {
+		if d.dailyDate() == notes.today {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("today's daily note loaded %d times", count)
 	}
 }

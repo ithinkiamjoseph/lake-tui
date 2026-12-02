@@ -6,10 +6,11 @@ Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, 
 
 ## Today
 
-Run `lake today` (or `1` on the home screen) to see the day in one place: its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
+Run `lake today` (or `1` on the home screen) to see the day in one place: that day's health metrics when any were logged, a link to its daily note, its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
 
 | Key | Action |
 | --- | --- |
+| `n`, `Enter` on Daily note | Open the day's daily note, creating it if needed. In the Lake app this switches to Notes; with `lake today` on its own it opens in `$EDITOR`. |
 | `c` | Capture text. `Enter` sends it to Concierge; `Alt+Enter` adds a line; `Esc` closes the box. |
 | `j` / `k` | Move through tasks and captures |
 | `Space` | Check off the selected task |

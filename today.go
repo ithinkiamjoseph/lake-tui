@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -29,8 +30,17 @@ type todayCapture struct {
 
 const captureColumns = "id,raw_text,source,status,proposed_table,created_at"
 
+// todayDaily is the day's daily note, if it exists.
+type todayDaily struct {
+	ID        string    `json:"id"`
+	Content   string    `json:"content"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type todayLoaded struct {
 	day      time.Time
+	daily    *todayDaily
+	health   map[string]float64
 	calendar calendarLoaded
 	tasks    []task
 	projects []project
@@ -76,16 +86,73 @@ func loadToday(api *client, day time.Time) todayLoaded {
 	if loaded.captures, err = api.dayCaptures(day); err != nil {
 		errs = append(errs, "captures: "+err.Error())
 	}
+	date := day.Format(time.DateOnly)
+	var daily []todayDaily
+	query := url.Values{"metadata->>daily_date": {"eq." + date}, "deleted_at": {"is.null"}, "select": {"id,content,updated_at"}, "order": {"updated_at.desc"}, "limit": {"1"}}
+	if _, err := api.rest(http.MethodGet, "notes", query, "", nil, &daily); err != nil {
+		errs = append(errs, "daily note: "+err.Error())
+	} else if len(daily) > 0 {
+		loaded.daily = &daily[0]
+	}
+	metrics := url.Values{"person_id": {"is.null"}, "metric": {"in.(" + strings.Join(healthMetrics, ",") + ")"}, "metric_date": {"eq." + date}}
+	if rows, err := listRows[dailyMetric](api, dailyMetricsTable, "metric_date,metric,value", "metric.asc", metrics); err != nil {
+		errs = append(errs, "health: "+err.Error())
+	} else {
+		loaded.health = map[string]float64{}
+		for _, r := range rows {
+			loaded.health[r.Metric] = r.Value
+		}
+	}
 	if len(errs) > 0 {
 		loaded.err = fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return loaded
 }
 
-// todayRow is a selectable line: a task or a capture.
+// todayRow is a selectable line: the daily note, a task or a capture.
 type todayRow struct {
+	daily   bool
 	task    *task
 	capture *todayCapture
+}
+
+type todayDailyNote struct {
+	note note
+	err  error
+}
+
+type todayDailyClosed struct {
+	note          note
+	content, path string
+	err           error
+}
+
+// healthLine summarizes a day's metrics like the Health view, or "" when none were logged.
+func healthLine(metrics map[string]float64, pounds bool) string {
+	var parts []string
+	if kg, ok := metrics["weight_kg"]; ok {
+		if pounds {
+			parts = append(parts, fmt.Sprintf("%.1f lb", kg*2.20462))
+		} else {
+			parts = append(parts, fmt.Sprintf("%.1f kg", kg))
+		}
+	}
+	if v, ok := metrics["steps"]; ok {
+		parts = append(parts, commas(v)+" steps")
+	}
+	if v, ok := metrics["hrv_ms"]; ok {
+		parts = append(parts, fmt.Sprintf("HRV %.0f ms", v))
+	}
+	if v, ok := metrics["resting_hr"]; ok {
+		parts = append(parts, fmt.Sprintf("resting %.0f bpm", v))
+	}
+	p, hasP := metrics["protein_g"]
+	c, hasC := metrics["carbs_g"]
+	f, hasF := metrics["fat_g"]
+	if hasP || hasC || hasF {
+		parts = append(parts, fmt.Sprintf("≈ %s kcal · P %.0fg C %.0fg F %.0fg", commas(estimatedKcal(p, c, f)), p, c, f))
+	}
+	return strings.Join(parts, " · ")
 }
 
 type todayModel struct {
@@ -96,6 +163,9 @@ type todayModel struct {
 	tasks     []task
 	projects  []project
 	captures  []todayCapture
+	daily     *todayDaily
+	health    map[string]float64
+	pounds    bool
 	checked   map[string]bool // tasks completed here stay listed until the day changes
 	cursor    int
 	input     textarea.Model
@@ -113,7 +183,8 @@ func newToday(c *client) *todayModel {
 	input.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
 	input.Cursor.Style = accent
 	day := dateOf(time.Now())
-	return &todayModel{frame: frame{busy: true, status: "Loading today…"}, api: c, day: day, input: input, checked: map[string]bool{}}
+	return &todayModel{frame: frame{busy: true, status: "Loading today…"}, api: c, day: day, input: input, checked: map[string]bool{},
+		pounds: !strings.EqualFold(os.Getenv("LAKE_WEIGHT_UNIT"), "kg")}
 }
 
 func (m *todayModel) load() tea.Cmd {
@@ -152,7 +223,7 @@ func (m *todayModel) dayTasks() []task {
 }
 
 func (m *todayModel) rows() []todayRow {
-	var rows []todayRow
+	rows := []todayRow{{daily: true}}
 	tasks := m.dayTasks()
 	for i := range tasks {
 		rows = append(rows, todayRow{task: &tasks[i]})
@@ -165,7 +236,7 @@ func (m *todayModel) rows() []todayRow {
 
 func (m *todayModel) setDay(day time.Time) tea.Cmd {
 	m.day, m.cursor, m.checked = dateOf(day), 0, map[string]bool{}
-	m.captures = nil
+	m.captures, m.daily, m.health = nil, nil, nil
 	m.busy = true
 	return m.load()
 }
@@ -196,6 +267,7 @@ func (m *todayModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy, m.loaded = false, true
 		m.calendar.events, m.calendar.attendees, m.calendar.people = msg.calendar.events, msg.calendar.attendees, msg.calendar.people
 		m.tasks, m.projects, m.captures = msg.tasks, msg.projects, msg.captures
+		m.daily, m.health = msg.daily, msg.health
 		m.cursor = moveCursor(m.cursor, 0, len(m.rows()))
 		if msg.err != nil {
 			m.status = resultStatus(msg.err, "")
@@ -218,6 +290,49 @@ func (m *todayModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.setDay(time.Now())
 		}
 		return m, m.load()
+	case openDailyNote:
+		// Inside the Lake app the home screen opens Notes instead; on its own,
+		// Today edits the daily note in $EDITOR.
+		m.busy, m.status = true, "Opening daily note…"
+		api := m.api
+		return m, func() tea.Msg {
+			n, err := api.dailyNote(msg.date)
+			return todayDailyNote{n, err}
+		}
+	case todayDailyNote:
+		if msg.err != nil {
+			m.busy, m.status = false, resultStatus(msg.err, "")
+			return m, nil
+		}
+		cmd, err := editMarkdown(msg.note.Content, func(content, path string, err error) tea.Msg {
+			return todayDailyClosed{msg.note, content, path, err}
+		})
+		if err != nil {
+			m.busy, m.status = false, resultStatus(err, "")
+			return m, nil
+		}
+		m.status = ""
+		return m, cmd
+	case todayDailyClosed:
+		m.busy = false
+		if msg.err != nil {
+			m.status = "Draft kept at " + msg.path + " · " + resultStatus(msg.err, "")
+			return m, nil
+		}
+		if msg.content == msg.note.Content {
+			_ = os.Remove(msg.path)
+			return m, m.load()
+		}
+		m.busy, m.status = true, "Saving daily note…"
+		api, n := m.api, msg.note
+		return m, func() tea.Msg {
+			err := api.change("notes", n.ID, map[string]any{"content": msg.content, "updated_at": time.Now().UTC()})
+			if err == nil {
+				_ = os.Remove(msg.path)
+				return loadToday(api, m.day)
+			}
+			return todayCaptured{err: fmt.Errorf("daily note not saved, draft kept at %s: %w", msg.path, err)}
+		}
 	case todayTaskSaved:
 		if msg.err != nil {
 			m.status = resultStatus(msg.err, "")
@@ -264,6 +379,12 @@ func (m *todayModel) key(msg tea.KeyMsg) tea.Cmd {
 	case "c", "i":
 		m.capturing = true
 		return m.input.Focus()
+	case "n":
+		return m.openDaily()
+	case "enter":
+		if m.cursor < len(rows) && rows[m.cursor].daily {
+			return m.openDaily()
+		}
 	case "j", "down":
 		m.cursor = moveCursor(m.cursor, 1, len(rows))
 	case "k", "up":
@@ -297,6 +418,30 @@ func (m *todayModel) key(msg tea.KeyMsg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (m *todayModel) openDaily() tea.Cmd {
+	date := m.day.Format(time.DateOnly)
+	return func() tea.Msg { return openDailyNote{date} }
+}
+
+func (m *todayModel) dailyLine() string {
+	label := accent.Render("≡ Daily note")
+	if m.daily == nil {
+		return label + muted.Render("  not started · Enter to write")
+	}
+	words := len(strings.Fields(m.daily.Content))
+	detail := fmt.Sprintf("  %d words", words)
+	if words == 1 {
+		detail = "  1 word"
+	}
+	if !m.daily.UpdatedAt.IsZero() {
+		detail += " · edited " + clock(m.daily.UpdatedAt)
+		if !dateOf(m.daily.UpdatedAt).Equal(m.day) {
+			detail = fmt.Sprintf("  %d words · edited %s", words, m.daily.UpdatedAt.In(time.Local).Format("Jan 2"))
+		}
+	}
+	return label + muted.Render(detail)
 }
 
 func (m *todayModel) taskLine(t task, width int, names map[string]string) string {
@@ -375,12 +520,17 @@ func (m *todayModel) View() string {
 		title = accent.Bold(true).Render("Today") + muted.Render("  "+m.day.Format("Monday, January 2"))
 	}
 	lines := []string{title}
+	if health := healthLine(m.health, m.pounds); health != "" {
+		lines = append(lines, area.Render("♥ ")+muted.Render(clip(health, width-2)))
+	}
 	cursorLine := 0
 
 	section := func(name string, count int) {
 		lines = append(lines, "", muted.Render(fmt.Sprintf("%s · %d", name, count)))
 	}
 
+	lines = append(lines, "")
+	dailyAt := len(lines) // filled in with the rows below
 	events := m.calendar.dayEvents(m.day)
 	section("EVENTS", len(events))
 	if len(events) == 0 {
@@ -416,6 +566,14 @@ func (m *todayModel) View() string {
 		lines = append(lines, "  "+muted.Render("Nothing due"))
 	}
 	for i, r := range rows {
+		if r.daily {
+			// The daily note link sits right under the date, above events.
+			lines = slices.Insert(lines, dailyAt, row(m.dailyLine(), i, m.cursor, width))
+			if i == m.cursor {
+				cursorLine = dailyAt
+			}
+			continue
+		}
 		if r.capture != nil && (i == 0 || rows[i-1].capture == nil) {
 			section("CAPTURED", len(m.captures))
 		}
@@ -458,7 +616,7 @@ func (m *todayModel) View() string {
 	pane := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(border).Padding(0, 1).Width(m.width - 2).
 		Render(strings.Join(append(body, box...), "\n"))
 
-	footer := "c capture · j/k move · ␣ check task · h/l day · t today · r refresh · " + exitHint("q")
+	footer := "c capture · n daily note · j/k move · ␣ check task · h/l day · t today · r refresh · " + exitHint("q")
 	if m.capturing {
 		footer = "Enter send to Concierge · Alt+Enter new line · Esc close"
 	}

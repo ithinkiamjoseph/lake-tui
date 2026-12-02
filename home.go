@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,6 +172,11 @@ func (m *homeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.summary = msg.lines
 		m.status = resultStatus(msg.err, "")
 		return m, nil
+	case openDailyNote:
+		// Today's daily note link: switch to Notes on that day's note.
+		notes := slices.IndexFunc(homeViews, func(v homeView) bool { return v.name == "Notes" })
+		open := m.open(notes)
+		return m, tea.Batch(open, m.update(notes, msg))
 	case backHome:
 		if msg.view == m.active {
 			m.active = -1

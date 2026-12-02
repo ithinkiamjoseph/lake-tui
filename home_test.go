@@ -76,6 +76,9 @@ func homeClient(t *testing.T) (*client, *[]string) {
 		case "/rest/v1/tasks":
 			return response(200, `[{"id":"t1","title":"Call plumber","status":"todo"},{"id":"t2","title":"Overdue","status":"todo","do_date":"2000-01-01"}]`)
 		case "/rest/v1/notes":
+			if date := strings.TrimPrefix(r.URL.Query().Get("metadata->>daily_date"), "eq."); date != "" {
+				return response(200, `[{"id":"daily-`+date+`","title":"`+date+`","metadata":{"daily_date":"`+date+`"}}]`)
+			}
 			return response(200, `[{"id":"daily","title":"today","content":"","metadata":{"daily_date":"`+newNotes(nil).today+`"}}]`)
 		}
 		return response(200, `[]`)

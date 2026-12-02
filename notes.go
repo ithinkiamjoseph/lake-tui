@@ -171,6 +171,8 @@ type notesModel struct {
 	flush                *noteFlush
 	filing               bool
 	scroll               int
+	loaded               bool
+	pendingDaily         string
 }
 
 func newNotes(c *client) *notesModel {
@@ -297,9 +299,22 @@ func (m *notesModel) newDraft() tea.Cmd {
 
 func (m *notesModel) openToday() tea.Cmd {
 	m.today = time.Now().Format(time.DateOnly)
+	return m.openDaily(m.today)
+}
+
+// openDailyNote asks Notes to open a date's daily note, creating it if needed.
+type openDailyNote struct{ date string }
+
+// openDaily focuses the daily note for a date. Before the notes have loaded it
+// waits, so the note isn't fetched twice.
+func (m *notesModel) openDaily(date string) tea.Cmd {
+	if !m.loaded {
+		m.pendingDaily = date
+		return nil
+	}
 	m.search.Reset()
 	for _, d := range m.visible() {
-		if d.dailyDate() == m.today {
+		if d.dailyDate() == date {
 			if d == m.active {
 				return tea.Batch(m.save(d), m.focusEditor())
 			}
@@ -309,7 +324,7 @@ func (m *notesModel) openToday() tea.Cmd {
 	save := m.save(m.active)
 	m.busy = true
 	m.status = "Opening daily note…"
-	api, date := m.api, m.today
+	api := m.api
 	return tea.Batch(save, func() tea.Msg {
 		n, err := api.dailyNote(date)
 		return dailyLoaded{note: n, err: err}
@@ -669,18 +684,29 @@ func (m *notesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.applyLinks(msg.links, nil)
+		m.loaded = msg.notes != nil
 		if daily != nil {
 			m.show(daily)
+		}
+		if pending := m.pendingDaily; pending != "" && m.loaded {
+			m.pendingDaily = ""
+			return m, m.openDaily(pending)
 		}
 		if m.active != nil {
 			return m, m.focusEditor()
 		}
 		m.right = false
 		return m, m.selectFiltered()
+	case openDailyNote:
+		return m, m.openDaily(msg.date)
 	case dailyLoaded:
 		m.busy = false
 		m.status = resultStatus(msg.err, "")
 		if msg.err == nil {
+			// Reuse a draft we already hold for this note rather than listing it twice.
+			if i := slices.IndexFunc(m.notes, func(d *noteDraft) bool { return d.ID == msg.note.ID }); i >= 0 {
+				return m, tea.Batch(m.switchNote(m.notes[i]), m.focusEditor())
+			}
 			d := &noteDraft{note: msg.note}
 			m.notes = append(m.notes, d)
 			return m, tea.Batch(m.switchNote(d), m.focusEditor())
