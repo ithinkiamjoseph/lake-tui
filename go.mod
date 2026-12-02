@@ -9,6 +9,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.10.1
 	github.com/mattn/go-runewidth v0.0.16
 	github.com/rivo/uniseg v0.4.7
+	golang.org/x/image v0.25.0
 	golang.org/x/term v0.36.0
 )
 

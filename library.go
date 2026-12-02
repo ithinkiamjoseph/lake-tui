@@ -148,6 +148,7 @@ type libraryModel struct {
 	found     []libraryMatch
 	foundFor  string
 	pick      int
+	images    map[string]*libraryImage // by link
 }
 
 func newLibrary(c *client) *libraryModel {
@@ -231,12 +232,12 @@ func (m *libraryModel) openForm(it *libraryItem) tea.Cmd {
 	if it != nil {
 		title, value = "Edit "+safeText(it.Title), *it
 	}
-	m.modal = newForm("library", title, m.typeLabels(), "Title", "Creator", "Year", "Link")
+	m.modal = newForm("library", title, m.typeLabels(), "Title", "Creator", "Year", "Link", "Image")
 	year := ""
 	if value.year() > 0 {
 		year = strconv.Itoa(value.year())
 	}
-	for i, v := range []string{value.Title, value.Creator, year, value.URL} {
+	for i, v := range []string{value.Title, value.Creator, year, value.URL, value.image()} {
 		m.modal.fields[i].SetValue(v)
 		m.modal.fields[i].CursorEnd()
 	}
@@ -262,6 +263,11 @@ func (m *libraryModel) submit() tea.Cmd {
 			return nil
 		}
 	}
+	img, err := imageLink(value(4))
+	if err != nil {
+		f.message = err.Error()
+		return nil
+	}
 	body := map[string]any{
 		"title": title, "creator": optional(value(1)), "url": optional(value(3)), "media_type": libraryTypes[f.choice].key,
 	}
@@ -271,6 +277,9 @@ func (m *libraryModel) submit() tea.Cmd {
 		meta := metadata{}
 		if year > 0 {
 			meta = metadataWith(meta, "year", year)
+		}
+		if img != "" {
+			meta = metadataWith(meta, "image", img)
 		}
 		body["visibility"], body["status"], body["metadata"] = "private", "queued", metadataWith(meta, "added_from", "lake")
 		return func() tea.Msg {
@@ -286,6 +295,13 @@ func (m *libraryModel) submit() tea.Cmd {
 				stored = year
 			}
 			err = updateMetadata(api, "library", current.ID, "year", stored)
+		}
+		if err == nil && img != current.image() {
+			var stored any // an empty link clears it
+			if img != "" {
+				stored = img
+			}
+			err = updateMetadata(api, "library", current.ID, "image", stored)
 		}
 		return libraryChanged{err: err, action: "Saved " + title, id: current.ID}
 	}
@@ -345,8 +361,19 @@ func (m *libraryModel) editNotes(it libraryItem) tea.Cmd {
 	return cmd
 }
 
+// Update handles a message, then fetches the selected item's picture if it's new.
 func (m *libraryModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	_, cmd := m.update(msg)
+	return m, tea.Batch(cmd, m.imageCmd())
+}
+
+func (m *libraryModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case libraryImageLoaded:
+		if state := m.images[msg.url]; state != nil {
+			state.thumb, state.err = msg.thumb, msg.err
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
@@ -567,7 +594,11 @@ func libraryField(label, value string, width int) string {
 
 func (m *libraryModel) detail(it libraryItem, width int) []string {
 	k := it.kind()
-	lines := []string{accent.Bold(true).Render(clip(safeText(it.Title), width))}
+	var lines []string
+	if link := it.image(); link != "" {
+		lines = append(m.imageLines(link, width), "")
+	}
+	lines = append(lines, accent.Bold(true).Render(clip(safeText(it.Title), width)))
 	subtitle := []string{k.label}
 	if it.year() > 0 {
 		subtitle = append(subtitle, strconv.Itoa(it.year()))
@@ -588,6 +619,7 @@ func (m *libraryModel) detail(it libraryItem, width int) []string {
 		field(d.Label, d.Value)
 	}
 	field("Link", it.URL)
+	field("Image", it.image())
 	if aliases := it.aliases(); len(aliases) > 0 {
 		field("Also called", strings.Join(aliases, ", "))
 	}

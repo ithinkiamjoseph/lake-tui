@@ -164,7 +164,7 @@ The right pane shows the selected item's details, a description, your notes, and
 | Key | Action |
 | --- | --- |
 | `j` / `k` | Select an item |
-| `e`, `Enter` | Edit title, creator, year, link and type. `Tab` moves between fields; `←` / `→` changes the type. |
+| `e`, `Enter` | Edit title, creator, year, link, image and type. `Tab` moves between fields; `←` / `→` changes the type. |
 | `s` | Step the status: want to, reading / playing / watching, done, dropped |
 | `n` | Edit your notes in `$EDITOR` |
 | `f` | Find details online |
@@ -175,3 +175,5 @@ The right pane shows the selected item's details, a description, your notes, and
 | `r` | Reload from Supabase |
 
 `f` looks the item up in open sources that need no key: [Open Library](https://openlibrary.org/developers/api) for books, [TVmaze](https://www.tvmaze.com/api) for TV, and [Wikipedia](https://en.wikipedia.org/) for every type. It shows the best match first; `Tab` steps through the others, `Enter` saves the one you pick, and `Esc` cancels. Saving stores the description, details (pages, cast, platforms, network and so on), year and source in the item's metadata, and fills in the creator and link only when they're empty. Your title and notes aren't changed.
+
+To give an item a picture, press `e` and paste a link to it in **Image**, such as a cover from Open Library or a poster from Wikipedia. Lake doesn't upload or keep a copy: it saves the link as `metadata.image` and fetches the picture when you select the item, then draws it at the top of the detail pane in colored half blocks, up to 30 columns wide and 15 rows tall. That works in any truecolor terminal. PNG, JPEG, WebP and GIF links work, up to 15 MB. If a link stops working, the pane says why. Clear the field to remove the picture.
