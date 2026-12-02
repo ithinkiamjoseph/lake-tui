@@ -1,0 +1,2 @@
+# Built binary: install with go build -o ~/.local/bin/lake .
+/lake
