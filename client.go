@@ -36,6 +36,7 @@ type client struct {
 	http    *http.Client
 	mu      sync.Mutex
 	session session
+	weather weatherStore
 }
 
 func readJSON(path string, out any) error {

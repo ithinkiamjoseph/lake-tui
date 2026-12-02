@@ -1,12 +1,12 @@
 # Lake
 
-Run `lake` on its own for the home screen: Today, Tasks, Notes, People, Stream, Health, Bible, Ask and Calendar in one app. Press `1`–`9` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
+Run `lake` on its own for the home screen: Today, Tasks, Notes, People, Stream, Health, Bible, Ask, Calendar and Library in one app. Press `1`–`9`, `0` for Library, or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
 
-Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask`, `lake calendar` or `lake today`.
+Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask`, `lake calendar`, `lake library` or `lake today`.
 
 ## Today
 
-Run `lake today` (or `1` on the home screen) to see the day in one place: that day's health metrics when any were logged, a link to its daily note, its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
+Run `lake today` (or `1` on the home screen) to see the day in one place: that day's weather, health metrics when any were logged, a link to its daily note, its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
 
 | Key | Action |
 | --- | --- |
@@ -134,7 +134,7 @@ Set `LAKE_ASK_URL` to use a different endpoint. Ask runs in `us-west-2`, next to
 
 ## Calendar
 
-Run `lake calendar` (or `9` on the home screen) for the events in `core.calendar_events`. The left pane shows the month, with days that have events highlighted, and the next two weeks. The right pane lists the selected day's events with their time, place and who's going.
+Run `lake calendar` (or `9` on the home screen) for the events in `core.calendar_events`. The left pane shows the month, with days that have events highlighted, and the next two weeks. The right pane shows the selected day's weather, then its events with their time, place and who's going.
 
 | Key | Action |
 | --- | --- |
@@ -148,3 +148,30 @@ Run `lake calendar` (or `9` on the home screen) for the events in `core.calendar
 | `x` | Delete the selected event |
 
 In the event form, leave **Start** empty for an all-day event; **End** is then the last day, such as `fri`. For a timed event, **End** is a time (`3pm`) or a length (`+90m`), and defaults to an hour. **With** takes people's names, first names or aliases, separated by commas, and saves them as attendee links. Those events then appear under the person's links in `lake people`. New events are visible to parents, like the ones Muse adds; change **Visible to** with `←` / `→`.
+
+## Weather
+
+Today and Calendar show the selected day's weather: conditions, high and low, chance of rain (or how much fell, for past days), and sunrise to sunset. Today adds the current temperature. Weather comes from [Open-Meteo](https://open-meteo.com/), an open-source weather API that needs no key, for zip code 30534, located with [Zippopotam.us](https://zippopotam.us/). Set `LAKE_WEATHER_ZIP` to use another US zip code.
+
+Forecasts reach 16 days ahead; days further out show no weather. Lake keeps the forecast for 30 minutes. Days more than three months back come from Open-Meteo's historical archive.
+
+## Library
+
+Run `lake library` (or `0` on the home screen) for the books, video games, movies and TV shows in `core.library`, grouped by type. Other kinds of library items, such as videos, articles and podcasts, are left out. Each title shows its status: ○ want to, ◐ in progress, ● done, × dropped.
+
+The right pane shows the selected item's details, a description, your notes, and every note, task, journal entry or event that mentions it, newest first, like links under a person.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Select an item |
+| `e`, `Enter` | Edit title, creator, year, link and type. `Tab` moves between fields; `←` / `→` changes the type. |
+| `s` | Step the status: want to, reading / playing / watching, done, dropped |
+| `n` | Edit your notes in `$EDITOR` |
+| `f` | Find details online |
+| `a` | Add an item. New items are private and start as "want to". |
+| `t` | Show one type at a time: books, games, movies, TV, then all |
+| `/` | Search by title, creator or alias |
+| `PgUp` / `PgDn` | Scroll a long detail pane |
+| `r` | Reload from Supabase |
+
+`f` looks the item up in open sources that need no key: [Open Library](https://openlibrary.org/developers/api) for books, [TVmaze](https://www.tvmaze.com/api) for TV, and [Wikipedia](https://en.wikipedia.org/) for every type. It shows the best match first; `Tab` steps through the others, `Enter` saves the one you pick, and `Esc` cancels. Saving stores the description, details (pages, cast, platforms, network and so on), year and source in the item's metadata, and fills in the creator and link only when they're empty. Your title and notes aren't changed.

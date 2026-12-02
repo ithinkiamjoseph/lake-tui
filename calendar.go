@@ -250,6 +250,7 @@ type calendarModel struct {
 	cursor    int
 	modal     *form
 	editing   *event
+	weather   *weatherLoaded
 }
 
 func newCalendar(c *client) *calendarModel {
@@ -275,7 +276,16 @@ func loadCalendar(api *client) calendarLoaded {
 	return calendarLoaded{events, attendees, people, err}
 }
 
-func (m *calendarModel) Init() tea.Cmd { return m.load() }
+func (m *calendarModel) Init() tea.Cmd { return tea.Batch(m.load(), loadWeather(m.api, m.day)) }
+
+// followWeather fetches the selected day's weather after the day changes.
+func (m *calendarModel) followWeather(before time.Time, cmd tea.Cmd) tea.Cmd {
+	if m.day.Equal(before) {
+		return cmd
+	}
+	m.weather = nil
+	return tea.Batch(cmd, loadWeather(m.api, m.day))
+}
 
 func (m *calendarModel) dayEvents(day time.Time) []event {
 	var events []event
@@ -472,7 +482,13 @@ func (m *calendarModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy = true
 		api := m.api
 		return m, func() tea.Msg { return calendarReloaded{loadCalendar(api), msg} }
+	case weatherLoaded:
+		if msg.day.Equal(m.day) {
+			m.weather = &msg
+		}
+		return m, nil
 	case calendarReloaded:
+		before := m.day
 		m.Update(msg.calendarLoaded)
 		if msg.changed.err != nil {
 			m.status = resultStatus(msg.changed.err, "")
@@ -489,7 +505,7 @@ func (m *calendarModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.cursor = moveCursor(m.cursor, 0, len(m.dayEvents(m.day)))
-		return m, nil
+		return m, m.followWeather(before, nil)
 	case eventNotesClosed:
 		m.busy = false
 		if msg.err != nil {
@@ -507,7 +523,9 @@ func (m *calendarModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return eventChanged{err: err, action: "Notes saved", id: e.ID, draft: msg.path}
 		}
 	case tea.KeyMsg:
-		return m, m.key(msg)
+		before := m.day
+		cmd := m.key(msg)
+		return m, m.followWeather(before, cmd)
 	}
 	if m.modal != nil {
 		return m, m.modal.update(msg)
@@ -692,7 +710,7 @@ func (m *calendarModel) upcoming(width, count int) []string {
 func (m *calendarModel) View() string {
 	lw, rw, rows := m.sizes()
 	left := m.monthGrid()
-	left = append(left, m.upcoming(lw, max(0, rows-len(left)-2))...)
+	left = append(left, m.upcoming(lw-2, max(0, rows-len(left)-2))...)
 	if len(left) > rows+1 {
 		left = left[:rows+1]
 	}
@@ -701,6 +719,9 @@ func (m *calendarModel) View() string {
 	right := []string{accent.Bold(true).Render(m.day.Format("Monday, January 2"))}
 	if dateOf(time.Now()).Equal(m.day) {
 		right[0] += muted.Render("  today")
+	}
+	if weather := weatherLine(m.weather); weather != "" {
+		right = append(right, clip(weather, cw))
 	}
 	events := m.dayEvents(m.day)
 	if len(events) == 0 {

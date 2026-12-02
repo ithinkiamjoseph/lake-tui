@@ -165,6 +165,7 @@ type todayModel struct {
 	captures  []todayCapture
 	daily     *todayDaily
 	health    map[string]float64
+	weather   *weatherLoaded
 	pounds    bool
 	checked   map[string]bool // tasks completed here stay listed until the day changes
 	cursor    int
@@ -189,7 +190,7 @@ func newToday(c *client) *todayModel {
 
 func (m *todayModel) load() tea.Cmd {
 	api, day := m.api, m.day
-	return func() tea.Msg { return loadToday(api, day) }
+	return tea.Batch(func() tea.Msg { return loadToday(api, day) }, loadWeather(api, day))
 }
 
 func (m *todayModel) Init() tea.Cmd { return m.load() }
@@ -236,7 +237,7 @@ func (m *todayModel) rows() []todayRow {
 
 func (m *todayModel) setDay(day time.Time) tea.Cmd {
 	m.day, m.cursor, m.checked = dateOf(day), 0, map[string]bool{}
-	m.captures, m.daily, m.health = nil, nil, nil
+	m.captures, m.daily, m.health, m.weather = nil, nil, nil, nil
 	m.busy = true
 	return m.load()
 }
@@ -273,6 +274,11 @@ func (m *todayModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = resultStatus(msg.err, "")
 		} else if strings.HasPrefix(m.status, "Loading") || m.status == "Refreshing…" {
 			m.status = ""
+		}
+		return m, nil
+	case weatherLoaded:
+		if msg.day.Equal(m.day) {
+			m.weather = &msg
 		}
 		return m, nil
 	case todayCaptured:
@@ -521,6 +527,9 @@ func (m *todayModel) View() string {
 		title = accent.Bold(true).Render("Today") + muted.Render("  "+m.day.Format("Monday, January 2"))
 	}
 	lines := []string{title}
+	if weather := weatherLine(m.weather); weather != "" {
+		lines = append(lines, clip(weather, width))
+	}
 	if health := healthLine(m.health, m.pounds); health != "" {
 		lines = append(lines, area.Render("♥ ")+muted.Render(clip(health, width-2)))
 	}

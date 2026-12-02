@@ -42,7 +42,7 @@ func login(c *client) error {
 }
 
 func run(args []string) error {
-	const usage = "Usage: lake [today|tasks|notes|people|calendar|ask|stream|health|login]\n       lake bible [reference]\n       lake capture [text]\n       lake search <words> [--type T] [--area A] [--since D] [--limit N] [--json]\n       lake get <id> [--json]\nRun lake on its own for the home screen. Add --help after search or get for details."
+	const usage = "Usage: lake [today|tasks|notes|people|library|calendar|ask|stream|health|login]\n       lake bible [reference]\n       lake capture [text]\n       lake search <words> [--type T] [--area A] [--since D] [--limit N] [--json]\n       lake get <id> [--json]\nRun lake on its own for the home screen. Add --help after search or get for details."
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Println(usage)
 		return nil
@@ -52,7 +52,7 @@ func run(args []string) error {
 		command = args[0]
 	}
 	takesText := command == "bible" || command == "capture" || command == "search" || command == "get"
-	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "calendar", "ask", "stream", "health", "bible", "capture", "search", "get"}, command)
+	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "library", "calendar", "ask", "stream", "health", "bible", "capture", "search", "get"}, command)
 	if !known || (!takesText && len(args) > 1) {
 		return errors.New(usage)
 	}
@@ -100,6 +100,8 @@ func run(args []string) error {
 		model = newNotes(c)
 	case "people":
 		model = newPeople(c)
+	case "library":
+		model = newLibrary(c)
 	case "ask":
 		model = newAsk(c)
 	case "calendar":

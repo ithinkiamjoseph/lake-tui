@@ -25,6 +25,11 @@ func metadataWith[T any](m metadata, key string, value T) metadata {
 
 // Check the row version before replacing the merged metadata object.
 func updateMetadata[T any](c *client, table, id, key string, value T) error {
+	return mergeMetadata(c, table, id, map[string]any{key: value})
+}
+
+// mergeMetadata sets several metadata keys at once, keeping the others.
+func mergeMetadata(c *client, table, id string, values map[string]any) error {
 	query := url.Values{"id": {"eq." + id}, "deleted_at": {"is.null"}, "select": {"metadata,updated_at"}}
 	for range 3 {
 		var rows []struct {
@@ -47,7 +52,11 @@ func updateMetadata[T any](c *client, table, id, key string, value T) error {
 			"select": {"id"}, "updated_at": {version},
 		}
 		var updated []struct{ ID string }
-		body := map[string]any{"metadata": metadataWith(current.Metadata, key, value)}
+		merged := current.Metadata
+		for key, value := range values {
+			merged = metadataWith(merged, key, value)
+		}
+		body := map[string]any{"metadata": merged}
 		if _, err := c.rest(http.MethodPatch, table, patch, "return=representation", body, &updated); err != nil {
 			return err
 		}

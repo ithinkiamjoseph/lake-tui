@@ -89,18 +89,21 @@ var linkKinds = map[string]string{
 	"library": "Library", "places": "Place", "calendar_events": "Event", "records": "Record",
 }
 
-func (c *client) personLinks() (map[string][]personLink, error) {
-	filters := url.Values{"item_table": {"eq.people"}}
+func (c *client) personLinks() (map[string][]personLink, error) { return c.itemLinks("people") }
+
+// itemLinks loads every link to or from rows of a table, keyed by row id.
+func (c *client) itemLinks(table string) (map[string][]personLink, error) {
+	filters := url.Values{"item_table": {"eq." + table}}
 	links, err := listRowsWithSoftDelete[personLink](c, "v_item_links",
 		"item_id,direction,relation,other_table,other_title,created_at", "created_at.desc,link_id.asc", filters, false)
 	if err != nil {
 		return nil, err
 	}
-	byPerson := map[string][]personLink{}
+	byItem := map[string][]personLink{}
 	for _, l := range links {
-		byPerson[l.ItemID] = append(byPerson[l.ItemID], l)
+		byItem[l.ItemID] = append(byItem[l.ItemID], l)
 	}
-	return byPerson, nil
+	return byItem, nil
 }
 
 type peopleLoaded struct {
@@ -506,7 +509,7 @@ func (m *peopleModel) View() string {
 		if p.Relationship != "" {
 			label += " " + muted.Render(safeText(p.Relationship))
 		}
-		lines = append(lines, row(label, i, m.cursor, lw))
+		lines = append(lines, row(label, i, m.cursor, lw-2))
 	}
 	if len(people) == 0 && !m.busy {
 		lines = append(lines, muted.Render("No people"))
@@ -535,11 +538,15 @@ func (m *peopleModel) View() string {
 
 // linkLines lists what mentions or is linked to a person, newest first.
 func (m *peopleModel) linkLines(p person, width int) []string {
-	links := m.links[p.ID]
+	return linkList("LINKS", m.links[p.ID], width)
+}
+
+// linkList renders links under a heading, newest first, or nothing when there are none.
+func linkList(heading string, links []personLink, width int) []string {
 	if len(links) == 0 {
 		return nil
 	}
-	lines := []string{"", muted.Render(fmt.Sprintf("LINKS · %d", len(links)))}
+	lines := []string{"", muted.Render(fmt.Sprintf("%s · %d", heading, len(links)))}
 	for _, l := range links {
 		kind := linkKinds[l.OtherTable]
 		if kind == "" {

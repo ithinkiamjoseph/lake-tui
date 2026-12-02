@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,9 @@ func todayFixture(t *testing.T, captured *[]string) *client {
 	}
 	return testClient(func(r *http.Request) (*http.Response, error) {
 		q := r.URL.Query()
+		if weather, ok := weatherFixture(r, today); ok {
+			return weather, nil
+		}
 		switch {
 		case r.URL.Path == "/functions/v1/ingest-capture":
 			var body map[string]string
@@ -66,10 +70,10 @@ func TestTodayShowsDayAndCaptures(t *testing.T) {
 	c.CaptureSecret = "s3cret"
 	m := newToday(c)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	m.Update(m.Init()())
+	settle(t, m, m.Init())
 	view := m.View()
 	m.pounds = true
-	order := []string{"Today", "176.4 lb · 8,412 steps · HRV 54 ms · ≈ 1,650 kcal · P 100g C 200g F 50g",
+	order := []string{"Today", "Partly cloudy · 52° now · 60° / 36° · 40% rain (0.3 in) · sun 7:25am–5:26pm", "176.4 lb · 8,412 steps · HRV 54 ms · ≈ 1,650 kcal · P 100g C 200g F 50g",
 		"≡ Daily note", "4 words · edited 7:05am", "EVENTS · 1", "3pm–4pm", "Dentist", "Main St", "TASKS · 1", "Pay water bill", "overdue", "[House]",
 		"CAPTURED · 2", "Idea for Lake: weekly review", "needs review", "Call Joe about the deck"}
 	at := 0
@@ -116,7 +120,7 @@ func TestTodayShowsDayAndCaptures(t *testing.T) {
 	if sent[1] != "Buy furnace filters\n20x25" || m.capturing || m.status != "Lake → core.tasks · Buy furnace filters" || reload == nil {
 		t.Fatalf("capture: %q %q", sent, m.status)
 	}
-	if _, ok := reload().(todayLoaded); !ok {
+	if !slices.ContainsFunc(drain(reload), func(msg tea.Msg) bool { _, ok := msg.(todayLoaded); return ok }) {
 		t.Fatal("capture did not reload today")
 	}
 
@@ -126,9 +130,14 @@ func TestTodayShowsDayAndCaptures(t *testing.T) {
 	if m.busy != true {
 		t.Fatal("a stale load for the previous day was applied")
 	}
-	m.Update(cmd())
+	for _, msg := range drain(cmd) {
+		m.Update(msg)
+	}
 	if view := m.View(); strings.Contains(view, "Pay water bill") || strings.Contains(view, "♥") || !strings.Contains(view, "not started") {
 		t.Errorf("tomorrow should have no overdue tasks, health or daily note:\n%s", view)
+	}
+	if view := m.View(); !strings.Contains(view, "Clear · 48° / 30° · 0% rain · sun") || strings.Contains(view, "now") {
+		t.Errorf("tomorrow's forecast missing or shows current conditions:\n%s", view)
 	}
 }
 
@@ -172,4 +181,32 @@ func TestTodayDailyNoteOpensNotes(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("today's daily note loaded %d times", count)
 	}
+}
+
+// weatherFixture answers the zip and Open-Meteo requests with today, yesterday and tomorrow.
+func weatherFixture(r *http.Request, today time.Time) (*http.Response, bool) {
+	day := func(offset int) string { return today.AddDate(0, 0, offset).Format(time.DateOnly) }
+	var body string
+	switch r.URL.Host {
+	case "api.zippopotam.us":
+		if r.URL.Path != "/us/30534" {
+			return nil, false
+		}
+		body = `{"places":[{"place name":"Dawsonville","state abbreviation":"GA","latitude":"34.4537","longitude":"-84.155"}]}`
+	case "api.open-meteo.com":
+		q := r.URL.Query()
+		if q.Get("latitude") != "34.4537" || q.Get("past_days") != "92" || q.Get("temperature_unit") != "fahrenheit" {
+			return nil, false
+		}
+		body = `{"current":{"temperature_2m":52.4,"weather_code":2},"daily":{
+			"time":["` + day(-1) + `","` + day(0) + `","` + day(1) + `"],
+			"weather_code":[61,3,0],"temperature_2m_max":[55.9,60.0,48],"temperature_2m_min":[40.2,35.5,30],
+			"precipitation_sum":[0.42,0.3,0],"precipitation_probability_max":[90,40,0],
+			"sunrise":["` + day(-1) + `T07:24","` + day(0) + `T07:25","` + day(1) + `T07:26"],
+			"sunset":["` + day(-1) + `T17:26","` + day(0) + `T17:26","` + day(1) + `T17:25"]}}`
+	default:
+		return nil, false
+	}
+	resp, _ := response(200, body)
+	return resp, true
 }

@@ -40,7 +40,11 @@ var homeViews = []homeView{
 	{"Bible", func(c *client) tea.Model { return newBible(c, "") }},
 	{"Ask", func(c *client) tea.Model { return newAsk(c) }},
 	{"Calendar", func(c *client) tea.Model { return newCalendar(c) }},
+	{"Library", func(c *client) tea.Model { return newLibrary(c) }},
 }
+
+// homeKey is a view's number key: 1–9, then 0 for the tenth.
+func homeKey(i int) string { return strconv.Itoa((i + 1) % 10) }
 
 // backHome replaces a view's quit, after the view has finished saving.
 type backHome struct{ view int }
@@ -109,6 +113,9 @@ func (m *homeModel) loadSummary() tea.Cmd {
 		}
 		if n, err := api.count("people", nil); err == nil {
 			lines["People"] = fmt.Sprintf("%d people", n)
+		}
+		if n, err := api.count("library", libraryTypeFilter()); err == nil {
+			lines["Library"] = fmt.Sprintf("%d items", n)
 		}
 		day := dateOf(time.Now())
 		captured := url.Values{}
@@ -212,8 +219,10 @@ func (m *homeModel) key(key tea.KeyMsg) tea.Cmd {
 	case "r":
 		return m.loadSummary()
 	default:
-		if n, err := strconv.Atoi(name); err == nil && n >= 1 && n <= len(homeViews) {
-			return m.open(n - 1)
+		for i := range homeViews {
+			if homeKey(i) == name {
+				return m.open(i)
+			}
 		}
 	}
 	return nil
@@ -225,7 +234,7 @@ func (m *homeModel) View() string {
 	}
 	lines := []string{"", "  " + accent.Bold(true).Render("LAKE"), "  " + muted.Render(time.Now().Format("Monday, January 2")), ""}
 	for i, v := range homeViews {
-		label := fmt.Sprintf("%d  %-9s", i+1, v.name)
+		label := fmt.Sprintf("%s  %-9s", homeKey(i), v.name)
 		if i == m.cursor {
 			label = accent.Render(label)
 		}
@@ -241,6 +250,6 @@ func (m *homeModel) View() string {
 	if m.status != "" {
 		lines = append(lines, "  "+muted.Render(clip(safeText(m.status), max(1, m.width-4))))
 	}
-	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–9 open · r refresh · q quit"))
+	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–0 open · r refresh · q quit"))
 	return lipgloss.NewStyle().Padding(0, 2).Render(strings.Join(lines, "\n"))
 }
