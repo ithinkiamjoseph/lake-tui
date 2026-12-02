@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,10 +12,14 @@ import (
 )
 
 type project struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Status   string   `json:"status"`
+	Metadata metadata `json:"metadata"`
 }
+
+// headings are a project's Things-style sections, in display order.
+func (p project) headings() []string { return metadataValue[[]string](p.Metadata, "headings") }
 
 type task struct {
 	ID        string    `json:"id"`
@@ -46,6 +51,61 @@ const (
 )
 
 var viewNames = []string{"Inbox", "Today", "Upcoming", "Anytime", "Someday", "Logbook"}
+
+// heading names the project heading a task sits under, or "" for none.
+func (t task) heading() string { return metadataValue[string](t.Metadata, "heading") }
+
+// headingIndex is a task's position among headings, or -1 when it has no (known) heading.
+func headingIndex(t task, headings []string) int { return slices.Index(headings, t.heading()) }
+
+// parseDay reads a typed date: today, tomorrow, a weekday, +N, +Nw, MM-DD or YYYY-MM-DD.
+func parseDay(input string, now time.Time) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(input))
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	day := func(t time.Time) (string, error) { return t.Format(time.DateOnly), nil }
+	switch s {
+	case "":
+		return "", nil
+	case "today", "tod":
+		return day(today)
+	case "tomorrow", "tom", "tmr":
+		return day(today.AddDate(0, 0, 1))
+	}
+	if rest, ok := strings.CutPrefix(s, "+"); ok {
+		unit := 1
+		if trimmed, weeks := strings.CutSuffix(rest, "w"); weeks {
+			rest, unit = trimmed, 7
+		} else {
+			rest = strings.TrimSuffix(rest, "d")
+		}
+		if n, err := strconv.Atoi(rest); err == nil && n >= 0 && n < 10000 {
+			return day(today.AddDate(0, 0, n*unit))
+		}
+	}
+	if len(s) >= 3 {
+		for offset := 1; offset <= 7; offset++ {
+			next := today.AddDate(0, 0, offset)
+			if strings.HasPrefix(strings.ToLower(next.Weekday().String()), s) {
+				return day(next)
+			}
+		}
+	}
+	if t, err := time.ParseInLocation(time.DateOnly, s, now.Location()); err == nil {
+		return day(t)
+	}
+	for _, layout := range []string{"01-02", "1/2"} {
+		if t, err := time.ParseInLocation(layout, s, now.Location()); err == nil {
+			t = t.AddDate(today.Year(), 0, 0)
+			if t.Before(today) {
+				t = t.AddDate(1, 0, 0)
+			}
+			return day(t)
+		}
+	}
+	return "", fmt.Errorf("try today, tomorrow, fri, +3, 12-25 or YYYY-MM-DD")
+}
+
+type moveTarget struct{ projectID, heading string }
 
 // Someday is a placeholder flag until there is a way to set it from the TUI.
 func (t task) someday() bool { return metadataValue[bool](t.Metadata, "someday") }
@@ -83,6 +143,7 @@ type tasksModel struct {
 	tasks        []task
 	side, cursor int
 	modal        *form
+	moveTargets  []moveTarget
 	completed    []string
 	showDone     bool
 }
@@ -93,7 +154,7 @@ func newTasks(c *client) *tasksModel {
 
 func (m *tasksModel) load() tea.Cmd {
 	return func() tea.Msg {
-		projects, err := listRows[project](m.api, "projects", "id,name,status", "name.asc,id.asc", nil)
+		projects, err := listRows[project](m.api, "projects", "id,name,status,metadata", "name.asc,id.asc", nil)
 		if err != nil {
 			return tasksLoaded{err: err}
 		}
@@ -122,6 +183,14 @@ func (m *tasksModel) sideProjectID(side int) string {
 		return ""
 	}
 	return active[side-firstProject].ID
+}
+
+func (m *tasksModel) project(id string) project {
+	i := slices.IndexFunc(m.projects, func(p project) bool { return p.ID == id })
+	if i < 0 {
+		return project{}
+	}
+	return m.projects[i]
 }
 
 func (m *tasksModel) visible() []task { return m.visibleIn(m.side) }
@@ -165,6 +234,11 @@ func (m *tasksModel) visibleIn(side int) []task {
 	case upcomingView:
 		slices.SortStableFunc(visible, func(a, b task) int { return strings.Compare(a.nextDate(today), b.nextDate(today)) })
 	}
+	if id := m.sideProjectID(side); id != "" {
+		// Tasks without a heading come first, then each heading in order.
+		headings := m.project(id).headings()
+		slices.SortStableFunc(visible, func(a, b task) int { return headingIndex(a, headings) - headingIndex(b, headings) })
+	}
 	if side < firstProject {
 		// Group by area, keeping each view's order within a group; tasks without an area go last.
 		slices.SortStableFunc(visible, func(a, b task) int {
@@ -194,6 +268,14 @@ func (m *tasksModel) write(table, id string, body map[string]any, action string)
 	m.status = "Saving…"
 	m.modal = nil
 	return func() tea.Msg { return taskChanged{err: m.api.change(table, id, body), action: action} }
+}
+
+// run performs a write off the UI goroutine, then reloads.
+func (m *tasksModel) run(action string, write func() error) tea.Cmd {
+	m.busy = true
+	m.status = "Saving…"
+	m.modal = nil
+	return func() tea.Msg { return taskChanged{err: write(), action: action} }
 }
 
 func (m *tasksModel) changeStatus(index int, status string, undo bool) tea.Cmd {
@@ -296,34 +378,71 @@ func optional(s string) any {
 
 func (m *tasksModel) submit() tea.Cmd {
 	f := m.modal
-	if f.kind == "move" {
-		tasks := m.visible()
+	tasks := m.visible()
+	switch f.kind {
+	case "move":
 		if m.cursor >= len(tasks) {
 			m.modal = nil
 			return nil
 		}
-		var id string
-		if f.choice > 0 {
-			id = m.activeProjects()[f.choice-1].ID
+		t, target, api := tasks[m.cursor], m.moveTargets[f.choice], m.api
+		return m.run("Task moved", func() error {
+			if t.ProjectID != target.projectID {
+				if err := api.change("tasks", t.ID, map[string]any{"project_id": optional(target.projectID)}); err != nil {
+					return err
+				}
+			}
+			if t.heading() != target.heading {
+				return updateMetadata(api, "tasks", t.ID, "heading", target.heading)
+			}
+			return nil
+		})
+	case "due":
+		if m.cursor >= len(tasks) {
+			m.modal = nil
+			return nil
 		}
-		return m.write("tasks", tasks[m.cursor].ID, map[string]any{"project_id": optional(id)}, "Task moved")
+		due, err := parseDay(f.fields[0].Value(), time.Now())
+		if err != nil {
+			f.message = "Unknown date: " + err.Error()
+			return nil
+		}
+		action := "Due " + due
+		if due == "" {
+			action = "Due date cleared"
+		}
+		return m.write("tasks", tasks[m.cursor].ID, map[string]any{"due_date": optional(due)}, action)
 	}
 	title := strings.TrimSpace(f.fields[0].Value())
 	if title == "" {
 		f.message = "Enter a name."
 		return nil
 	}
-	if f.kind == "project" {
+	switch f.kind {
+	case "project":
 		return m.write("projects", "", map[string]any{"name": title, "status": "active", "visibility": "private"}, "Project created")
-	}
-	due := strings.TrimSpace(f.fields[1].Value())
-	if due != "" {
-		if _, err := time.Parse(time.DateOnly, due); err != nil {
-			f.message = "Use YYYY-MM-DD for the due date."
+	case "heading":
+		id := m.projectID()
+		headings := m.project(id).headings()
+		if slices.ContainsFunc(headings, func(h string) bool { return strings.EqualFold(h, title) }) {
+			f.message = "That heading already exists."
 			return nil
 		}
+		api := m.api
+		return m.run("Heading added", func() error {
+			return updateMetadata(api, "projects", id, "headings", append(headings, title))
+		})
 	}
-	return m.write("tasks", "", map[string]any{"title": title, "due_date": optional(due), "project_id": optional(m.projectID()), "status": "todo", "visibility": "private"}, "Task added")
+	due, err := parseDay(f.fields[1].Value(), time.Now())
+	if err != nil {
+		f.message = "Unknown due date: " + err.Error()
+		return nil
+	}
+	body := map[string]any{"title": title, "due_date": optional(due), "project_id": optional(m.projectID()), "status": "todo", "visibility": "private"}
+	if f.choice > 0 && len(f.choices) > 0 {
+		body["metadata"] = metadataWith(metadata{}, "heading", f.choices[f.choice])
+	}
+	return m.write("tasks", "", body, "Task added")
 }
 
 func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -439,7 +558,33 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = "Refreshing…"
 				return m, m.load()
 			case "a":
-				m.modal = newForm("task", "Add task", nil, "Title", "Due date (optional)")
+				var choices []string
+				selected := 0
+				if headings := m.project(m.projectID()).headings(); len(headings) > 0 {
+					choices = append([]string{"No heading"}, headings...)
+					if m.right && m.cursor < len(tasks) {
+						selected = headingIndex(tasks[m.cursor], headings) + 1
+					}
+				}
+				m.modal = newForm("task", "Add task", choices, "Title", "Due date (optional)")
+				m.modal.choice = selected
+				m.modal.hint = "Tab field · ←/→ heading · Enter save · Esc cancel"
+				return m, textBlink()
+			case "H":
+				if m.projectID() == "" {
+					m.status = "Open a project to add a heading"
+					return m, nil
+				}
+				m.modal = newForm("heading", "New heading", nil, "Name")
+				return m, textBlink()
+			case "d":
+				if !m.right || m.cursor >= len(tasks) {
+					return m, nil
+				}
+				m.modal = newForm("due", "Due date · "+safeText(tasks[m.cursor].Title), nil, "Due")
+				m.modal.fields[0].SetValue(tasks[m.cursor].DueDate)
+				m.modal.fields[0].CursorEnd()
+				m.modal.hint = "today · tom · fri · +3 · +2w · 12-25 · empty clears · Enter save"
 				return m, textBlink()
 			case "p":
 				m.modal = newForm("project", "New project", nil, "Name")
@@ -448,13 +593,22 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if !m.right || m.cursor >= len(tasks) {
 					return m, nil
 				}
+				current := moveTarget{tasks[m.cursor].ProjectID, tasks[m.cursor].heading()}
 				choices := []string{"Inbox"}
+				m.moveTargets = []moveTarget{{}}
 				selected := 0
-				for i, p := range m.activeProjects() {
+				for _, p := range m.activeProjects() {
 					choices = append(choices, p.Name)
-					if p.ID == tasks[m.cursor].ProjectID {
-						selected = i + 1
+					m.moveTargets = append(m.moveTargets, moveTarget{projectID: p.ID})
+					for _, h := range p.headings() {
+						choices = append(choices, p.Name+" › "+h)
+						m.moveTargets = append(m.moveTargets, moveTarget{p.ID, h})
 					}
+				}
+				if i := slices.Index(m.moveTargets, current); i >= 0 {
+					selected = i
+				} else if i := slices.Index(m.moveTargets, moveTarget{projectID: current.projectID}); i >= 0 {
+					selected = i
 				}
 				m.modal = newForm("move", "Move task", choices)
 				m.modal.choice = selected
@@ -520,11 +674,30 @@ func (m *tasksModel) View() string {
 	tasks := m.visible()
 	if len(tasks) == 0 {
 		right = append(right, muted.Render("No tasks"))
+		if len(m.project(id).headings()) > 0 {
+			right = append(right, "")
+		}
 	}
 	today := time.Now().Format(time.DateOnly)
 	var lines []string
+	headings := m.project(id).headings()
+	shown := -1
+	// showHeadings draws project headings up to and including last, so empty headings still appear.
+	showHeadings := func(last int) {
+		for ; shown < last; shown++ {
+			if len(lines) > 0 {
+				lines = append(lines, "")
+			}
+			name := clip(safeText(headings[shown+1]), cw-4)
+			rule := strings.Repeat("─", max(0, cw-3-lipWidth(name)))
+			lines = append(lines, "  "+projectHeader.Render(name)+" "+muted.Render(rule))
+		}
+	}
 	cursorLine := 0
 	for i, t := range tasks {
+		if id != "" {
+			showHeadings(headingIndex(t, headings))
+		}
 		if id == "" && (i == 0 || areaHeading(t) != areaHeading(tasks[i-1])) {
 			heading := areaHeading(t)
 			if heading == "" {
@@ -572,11 +745,14 @@ func (m *tasksModel) View() string {
 		}
 		lines = append(lines, row(title, i, m.cursor, cw))
 	}
+	if id != "" {
+		showHeadings(len(headings) - 1)
+	}
 	start := startRow(cursorLine, rows)
 	right = append(right, lines[start:min(len(lines), start+rows)]...)
 	content := strings.Join(right, "\n")
 	if m.modal != nil {
 		content = m.modal.view(rw)
 	}
-	return m.draw(strings.Join(left, "\n"), content, "Tab · j/k · Space check · e notes · u undo · c project done · a add · p project · m move · r refresh · q quit")
+	return m.draw(strings.Join(left, "\n"), content, "Tab · j/k · ␣ check · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · q quit")
 }

@@ -11,10 +11,11 @@ import (
 )
 
 var (
-	accent     = lipgloss.NewStyle().Foreground(lipgloss.Color("#FE5000"))
-	muted      = lipgloss.NewStyle().Foreground(lipgloss.Color("#929292"))
-	area       = lipgloss.NewStyle().Foreground(lipgloss.Color("#6FA8DC"))
-	areaHeader = area.Bold(true)
+	accent        = lipgloss.NewStyle().Foreground(lipgloss.Color("#FE5000"))
+	muted         = lipgloss.NewStyle().Foreground(lipgloss.Color("#929292"))
+	area          = lipgloss.NewStyle().Foreground(lipgloss.Color("#6FA8DC"))
+	areaHeader    = area.Bold(true)
+	projectHeader = accent.Bold(true)
 )
 
 type frame struct {
@@ -88,7 +89,7 @@ type form struct {
 	fields        []textinput.Model
 	choices       []string
 	focus, choice int
-	message       string
+	message, hint string
 }
 
 func newForm(kind, title string, choices []string, labels ...string) *form {
@@ -172,6 +173,9 @@ func (f *form) view(width int) string {
 			hint = "Tab field · ←/→ type · Enter edit"
 		} else if len(f.fields) == 1 {
 			hint = "Enter save · Esc cancel"
+		}
+		if f.hint != "" {
+			hint = f.hint
 		}
 		lines = append(lines, muted.Render(clip(hint, width)))
 	}

@@ -16,7 +16,7 @@ func metadataValue[T any](m metadata, key string) T {
 	return value
 }
 
-func metadataWith[T string | bool](m metadata, key string, value T) metadata {
+func metadataWith[T any](m metadata, key string, value T) metadata {
 	updated := make(metadata, len(m)+1)
 	maps.Copy(updated, m)
 	updated[key], _ = json.Marshal(value)
@@ -24,7 +24,7 @@ func metadataWith[T string | bool](m metadata, key string, value T) metadata {
 }
 
 // Check the row version before replacing the merged metadata object.
-func updateMetadata[T string | bool](c *client, table, id, key string, value T) error {
+func updateMetadata[T any](c *client, table, id, key string, value T) error {
 	query := url.Values{"id": {"eq." + id}, "deleted_at": {"is.null"}, "select": {"metadata,updated_at"}}
 	for range 3 {
 		var rows []struct {
