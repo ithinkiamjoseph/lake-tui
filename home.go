@@ -37,6 +37,7 @@ var homeViews = []homeView{
 	{"Health", func(c *client) tea.Model { return newHealth(c) }},
 	{"Bible", func(c *client) tea.Model { return newBible(c, "") }},
 	{"Ask", func(c *client) tea.Model { return newAsk(c) }},
+	{"Calendar", func(c *client) tea.Model { return newCalendar(c) }},
 }
 
 // backHome replaces a view's quit, after the view has finished saving.
@@ -98,6 +99,11 @@ func (m *homeModel) loadSummary() tea.Cmd {
 		}
 		if n, err := api.count("people", nil); err == nil {
 			lines["People"] = fmt.Sprintf("%d people", n)
+		}
+		day := dateOf(time.Now())
+		events := url.Values{"start_time": {"lt." + day.AddDate(0, 0, 1).Format(time.RFC3339)}, "end_time": {"gt." + day.Format(time.RFC3339)}}
+		if n, err := api.count("calendar_events", events); err == nil {
+			lines["Calendar"] = fmt.Sprintf("%d today", n)
 		}
 		return homeSummary{lines, nil}
 	}
@@ -199,7 +205,7 @@ func (m *homeModel) View() string {
 	}
 	lines := []string{"", "  " + accent.Bold(true).Render("LAKE"), "  " + muted.Render(time.Now().Format("Monday, January 2")), ""}
 	for i, v := range homeViews {
-		label := fmt.Sprintf("%d  %-8s", i+1, v.name)
+		label := fmt.Sprintf("%d  %-9s", i+1, v.name)
 		if i == m.cursor {
 			label = accent.Render(label)
 		}
@@ -215,6 +221,6 @@ func (m *homeModel) View() string {
 	if m.status != "" {
 		lines = append(lines, "  "+muted.Render(clip(safeText(m.status), max(1, m.width-4))))
 	}
-	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–7 open · r refresh · q quit"))
+	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–8 open · r refresh · q quit"))
 	return lipgloss.NewStyle().Padding(0, 2).Render(strings.Join(lines, "\n"))
 }

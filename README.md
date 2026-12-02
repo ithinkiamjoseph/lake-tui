@@ -1,8 +1,8 @@
 # Lake
 
-Run `lake` on its own for the home screen: Tasks, Notes, People, Stream, Health, Bible and Ask in one app. Press `1`–`7` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
+Run `lake` on its own for the home screen: Tasks, Notes, People, Stream, Health, Bible, Ask and Calendar in one app. Press `1`–`8` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
 
-Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible` or `lake ask`.
+Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask` or `lake calendar`.
 
 ## Bible Study
 
@@ -81,3 +81,20 @@ Fast mode, the default, streams the answer as it's written. `Ctrl+T` switches to
 | `Esc`, `Ctrl+Q` | Quit, or return home inside the app |
 
 Set `LAKE_ASK_URL` to use a different endpoint. Ask runs in `us-west-2`, next to the database; set `LAKE_ASK_REGION` to change that, or to an empty value to let Supabase choose.
+
+## Calendar
+
+Run `lake calendar` (or `8` on the home screen) for the events in `core.calendar_events`. The left pane shows the month, with days that have events highlighted, and the next two weeks. The right pane lists the selected day's events with their time, place and who's going.
+
+| Key | Action |
+| --- | --- |
+| `h` / `l`, `j` / `k` | Previous or next day, previous or next week |
+| `[` / `]` | Previous or next month |
+| `t`, `g` | Today, or go to a typed date |
+| `Tab`, `Enter` | Move into the day's events to select one |
+| `a` | Add an event on the selected day |
+| `e` | Edit the selected event |
+| `n` | Edit the event's notes in `$EDITOR` |
+| `x` | Delete the selected event |
+
+In the event form, leave **Start** empty for an all-day event; **End** is then the last day, such as `fri`. For a timed event, **End** is a time (`3pm`) or a length (`+90m`), and defaults to an hour. **With** takes people's names, first names or aliases, separated by commas, and saves them as attendee links. Those events then appear under the person's links in `lake people`. New events are visible to parents, like the ones Muse adds; change **Visible to** with `←` / `→`.
