@@ -42,7 +42,7 @@ func login(c *client) error {
 }
 
 func run(args []string) error {
-	const usage = "Usage: lake [today|tasks|notes|people|calendar|ask|stream|health|login]\n       lake bible [reference]\n       lake capture [text]\nRun lake on its own for the home screen."
+	const usage = "Usage: lake [today|tasks|notes|people|calendar|ask|stream|health|login]\n       lake bible [reference]\n       lake capture [text]\n       lake search <words> [--type T] [--area A] [--since D] [--limit N] [--json]\n       lake get <id> [--json]\nRun lake on its own for the home screen. Add --help after search or get for details."
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Println(usage)
 		return nil
@@ -51,10 +51,18 @@ func run(args []string) error {
 	if len(args) > 0 {
 		command = args[0]
 	}
-	takesText := command == "bible" || command == "capture"
-	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "calendar", "ask", "stream", "health", "bible", "capture"}, command)
+	takesText := command == "bible" || command == "capture" || command == "search" || command == "get"
+	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "calendar", "ask", "stream", "health", "bible", "capture", "search", "get"}, command)
 	if !known || (!takesText && len(args) > 1) {
 		return errors.New(usage)
+	}
+	if (command == "search" || command == "get") && (slices.Contains(args[1:], "--help") || slices.Contains(args[1:], "-h")) {
+		if command == "search" {
+			fmt.Println(searchUsage)
+		} else {
+			fmt.Println(getUsage)
+		}
+		return nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -75,6 +83,12 @@ func run(args []string) error {
 			return errors.New("run lake login first")
 		}
 		return fmt.Errorf("read session.json: %w", err)
+	}
+	switch command {
+	case "search":
+		return searchCommand(c, args[1:], os.Stdout)
+	case "get":
+		return getCommand(c, args[1:], os.Stdout)
 	}
 	var model tea.Model = newTasks(c)
 	switch command {
