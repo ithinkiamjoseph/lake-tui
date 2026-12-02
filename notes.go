@@ -898,9 +898,9 @@ func (m *notesModel) View() string {
 		}
 		canvas = lipgloss.JoinHorizontal(lipgloss.Top, pane(strings.Join(left, "\n"), lw, !m.right), canvas)
 	}
-	footer := "Esc Notes list  ^T Today  ^N New  ^P Pin  ^X Task  ^B Sidebar  ^S Save  ^F File  ^E Nvim  ^Q Quit"
+	footer := "Esc Notes list  ^T Today  ^N New  ^P Pin  ^X Task  ^B Sidebar  ^S Save  ^F File  ^E Nvim  " + exitHint("^Q")
 	if !m.right {
-		footer = "j/k Select  Enter Edit  / Search  p Pin  d Delete  ^N New  ^T Today  ^B Hide list  ^Q Quit"
+		footer = "j/k Select  Enter Edit  / Search  p Pin  d Delete  ^N New  ^T Today  ^B Hide list  " + exitHint("^Q")
 	}
 	return canvas + "\n" + muted.Render(ansi.Truncate(safeText(m.footerStatus()), m.width, "…")) +
 		"\n" + muted.Render(ansi.Truncate(footer, m.width, "…"))

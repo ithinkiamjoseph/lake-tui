@@ -145,7 +145,7 @@ func (m *healthModel) footer() string {
 	if !m.pounds {
 		unit = "kg"
 	}
-	return muted.Render(clip("1-4 / ←→ range · u units ("+unit+") · r refresh · q quit", m.width))
+	return muted.Render(clip("1-4 / ←→ range · u units ("+unit+") · r refresh · "+exitHint("q"), m.width))
 }
 
 // box draws a rounded panel of outer size w×h with a title in the top border.

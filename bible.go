@@ -574,14 +574,14 @@ func (m *bibleModel) studyHints() []string {
 
 func (m *bibleModel) hints() []string {
 	if m.focus == bibleReferenceInput || m.focus == bibleQuestionInput {
-		return strings.Split(ansi.Wrap("Enter submit  Esc return to notes  Ctrl+Q quit", max(36, m.width), ""), "\n")
+		return strings.Split(ansi.Wrap("Enter submit  Esc return to notes  "+exitHint("Ctrl+Q"), max(36, m.width), ""), "\n")
 	}
 	return m.studyHints()
 }
 
 func (m *bibleModel) historyView(heading string) string {
 	heading += muted.Render(" · Saved studies")
-	hints := ansi.Wrap("↑/↓ select  Enter reopen  Esc back  Ctrl+Q quit", m.width, "")
+	hints := ansi.Wrap("↑/↓ select  Enter reopen  Esc back  "+exitHint("Ctrl+Q"), m.width, "")
 	capacity := max(1, m.height-5-lipgloss.Height(hints))
 	start := startRow(m.historyIndex, capacity)
 	lines := []string{heading, ""}

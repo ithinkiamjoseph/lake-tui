@@ -353,7 +353,7 @@ func (m *streamModel) View() string {
 		start = selected + min(m.scroll, length-rows)
 	}
 	feed := accent.Render(header) + "\n" + strings.Join(lines[start:min(start+rows, len(lines))], "\n")
-	footer := "Enter details · Tab pane · j/k move · Ctrl+B days · n/c note · r refresh · q quit"
+	footer := "Enter details · Tab pane · j/k move · Ctrl+B days · n/c note · r refresh · " + exitHint("q")
 	if length > rows {
 		footer = "PgUp/PgDn scroll · " + footer
 	}

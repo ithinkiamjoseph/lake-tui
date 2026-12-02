@@ -1,4 +1,10 @@
-# Lake Bible Study
+# Lake
+
+Run `lake` on its own for the home screen: Tasks, Notes, People, Stream, Health and Bible in one app. Press `1`–`6` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
+
+Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health` or `lake bible`.
+
+## Bible Study
 
 Run `lake bible` and enter a passage, or open one directly with `lake bible proverbs30` or `lake bible prov30:1-15`. References also accept spaces and numbered books, such as `1 John 2:1-3`.
 

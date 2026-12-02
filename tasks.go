@@ -889,9 +889,9 @@ func (m *tasksModel) View() string {
 	if m.modal != nil {
 		content = m.modal.view(rw)
 	}
-	footer := "Tab · j/k · ␣ check · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · q quit"
+	footer := "Tab · j/k · ␣ check · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · " + exitHint("q")
 	if _, onHeading := m.currentHeading(); onHeading && m.right {
-		footer = "Tab · j/k · e rename heading · x delete heading · a add task here · H new heading · q quit"
+		footer = "Tab · j/k · e rename heading · x delete heading · a add task here · H new heading · " + exitHint("q")
 	}
 	return m.draw(strings.Join(left, "\n"), content, footer)
 }

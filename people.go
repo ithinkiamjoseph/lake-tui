@@ -526,7 +526,7 @@ func (m *peopleModel) View() string {
 	if m.modal != nil {
 		content = m.modal.view(cw)
 	}
-	footer := "j/k · e edit · n notes · a add · / search · r refresh · q quit"
+	footer := "j/k · e edit · n notes · a add · / search · r refresh · " + exitHint("q")
 	if m.searching {
 		footer = "Type to filter · Enter keep · Esc clear"
 	}
