@@ -144,6 +144,7 @@ type tasksModel struct {
 	side, cursor int
 	modal        *form
 	moveTargets  []moveTarget
+	headingEdit  int
 	completed    []string
 	showDone     bool
 }
@@ -194,6 +195,65 @@ func (m *tasksModel) project(id string) project {
 }
 
 func (m *tasksModel) visible() []task { return m.visibleIn(m.side) }
+
+// listRow is one selectable line in the task pane: a task, or a project heading.
+type listRow struct {
+	task    task
+	heading int // index into the project's headings, or -1 for a task
+}
+
+// rows lists the task pane. In a project, each heading is its own row above its tasks.
+func (m *tasksModel) rows() []listRow {
+	tasks := m.visible()
+	var rows []listRow
+	id := m.projectID()
+	if id == "" {
+		for _, t := range tasks {
+			rows = append(rows, listRow{t, -1})
+		}
+		return rows
+	}
+	headings := m.project(id).headings()
+	next := 0 // visible() sorts project tasks by heading
+	for h := -1; h < len(headings); h++ {
+		if h >= 0 {
+			rows = append(rows, listRow{heading: h})
+		}
+		for ; next < len(tasks) && headingIndex(tasks[next], headings) == h; next++ {
+			rows = append(rows, listRow{tasks[next], -1})
+		}
+	}
+	return rows
+}
+
+// current is the task under the cursor, if the cursor is on a task.
+func (m *tasksModel) current() (task, bool) {
+	rows := m.rows()
+	if m.cursor < len(rows) && rows[m.cursor].heading < 0 {
+		return rows[m.cursor].task, true
+	}
+	return task{}, false
+}
+
+// currentHeading is the heading under the cursor, if the cursor is on a heading.
+func (m *tasksModel) currentHeading() (int, bool) {
+	rows := m.rows()
+	if m.cursor < len(rows) && rows[m.cursor].heading >= 0 {
+		return rows[m.cursor].heading, true
+	}
+	return -1, false
+}
+
+// headingTasks are a project's tasks under a heading, done ones included.
+func (m *tasksModel) headingTasks(id, heading string) []task {
+	var tasks []task
+	for _, t := range m.tasks {
+		if t.ProjectID == id && t.heading() == heading {
+			tasks = append(tasks, t)
+		}
+	}
+	return tasks
+}
 
 func (m *tasksModel) inView(t task, side int, today string) bool {
 	done, someday := t.Status == "done", t.someday()
@@ -289,7 +349,9 @@ func (m *tasksModel) changeStatus(index int, status string, undo bool) tea.Cmd {
 		m.tasks[index].UpdatedAt = time.Now()
 	}
 	if undo {
-		find := func() int { return slices.IndexFunc(m.visible(), func(t task) bool { return t.ID == previous.ID }) }
+		find := func() int {
+			return slices.IndexFunc(m.rows(), func(r listRow) bool { return r.heading < 0 && r.task.ID == previous.ID })
+		}
 		i := find()
 		for side := 0; i < 0 && side < firstProject+len(m.activeProjects()); side++ {
 			m.side = side
@@ -297,7 +359,7 @@ func (m *tasksModel) changeStatus(index int, status string, undo bool) tea.Cmd {
 		}
 		m.cursor = max(0, i)
 	}
-	m.cursor = moveCursor(m.cursor, 0, len(m.visible()))
+	m.cursor = moveCursor(m.cursor, 0, len(m.rows()))
 	m.busy = true
 	m.status = "Saving…"
 	return func() tea.Msg {
@@ -378,14 +440,36 @@ func optional(s string) any {
 
 func (m *tasksModel) submit() tea.Cmd {
 	f := m.modal
-	tasks := m.visible()
 	switch f.kind {
-	case "move":
-		if m.cursor >= len(tasks) {
+	case "delete-heading":
+		id := m.projectID()
+		headings := m.project(id).headings()
+		if m.headingEdit >= len(headings) {
 			m.modal = nil
 			return nil
 		}
-		t, target, api := tasks[m.cursor], m.moveTargets[f.choice], m.api
+		name, api := headings[m.headingEdit], m.api
+		tasks := m.headingTasks(id, name)
+		return m.run("Heading deleted", func() error {
+			if err := updateMetadata(api, "projects", id, "headings", slices.Delete(slices.Clone(headings), m.headingEdit, m.headingEdit+1)); err != nil {
+				return err
+			}
+			for _, t := range tasks {
+				if err := updateMetadata(api, "tasks", t.ID, "heading", ""); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	t, selected := m.current()
+	switch f.kind {
+	case "move":
+		if !selected {
+			m.modal = nil
+			return nil
+		}
+		target, api := m.moveTargets[f.choice], m.api
 		return m.run("Task moved", func() error {
 			if t.ProjectID != target.projectID {
 				if err := api.change("tasks", t.ID, map[string]any{"project_id": optional(target.projectID)}); err != nil {
@@ -398,7 +482,7 @@ func (m *tasksModel) submit() tea.Cmd {
 			return nil
 		})
 	case "due":
-		if m.cursor >= len(tasks) {
+		if !selected {
 			m.modal = nil
 			return nil
 		}
@@ -411,7 +495,7 @@ func (m *tasksModel) submit() tea.Cmd {
 		if due == "" {
 			action = "Due date cleared"
 		}
-		return m.write("tasks", tasks[m.cursor].ID, map[string]any{"due_date": optional(due)}, action)
+		return m.write("tasks", t.ID, map[string]any{"due_date": optional(due)}, action)
 	}
 	title := strings.TrimSpace(f.fields[0].Value())
 	if title == "" {
@@ -421,16 +505,44 @@ func (m *tasksModel) submit() tea.Cmd {
 	switch f.kind {
 	case "project":
 		return m.write("projects", "", map[string]any{"name": title, "status": "active", "visibility": "private"}, "Project created")
-	case "heading":
+	case "heading", "rename-heading":
 		id := m.projectID()
-		headings := m.project(id).headings()
-		if slices.ContainsFunc(headings, func(h string) bool { return strings.EqualFold(h, title) }) {
-			f.message = "That heading already exists."
-			return nil
+		headings := slices.Clone(m.project(id).headings())
+		editing := -1
+		if f.kind == "rename-heading" {
+			if m.headingEdit >= len(headings) {
+				m.modal = nil
+				return nil
+			}
+			editing = m.headingEdit
+		}
+		for i, h := range headings {
+			if i != editing && strings.EqualFold(h, title) {
+				f.message = "That heading already exists."
+				return nil
+			}
 		}
 		api := m.api
-		return m.run("Heading added", func() error {
-			return updateMetadata(api, "projects", id, "headings", append(headings, title))
+		if editing < 0 {
+			return m.run("Heading added", func() error {
+				return updateMetadata(api, "projects", id, "headings", append(headings, title))
+			})
+		}
+		old := headings[editing]
+		if old == title {
+			m.modal = nil
+			return nil
+		}
+		headings[editing] = title
+		tasks := m.headingTasks(id, old)
+		return m.run("Heading renamed", func() error {
+			// Move the tasks first so none are left pointing at a missing heading name.
+			for _, t := range tasks {
+				if err := updateMetadata(api, "tasks", t.ID, "heading", title); err != nil {
+					return err
+				}
+			}
+			return updateMetadata(api, "projects", id, "headings", headings)
 		})
 	}
 	due, err := parseDay(f.fields[1].Value(), time.Now())
@@ -466,7 +578,7 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		m.cursor = moveCursor(m.cursor, 0, len(m.visible()))
+		m.cursor = moveCursor(m.cursor, 0, len(m.rows()))
 		if m.status == "Loading tasks…" || m.status == "Refreshing…" {
 			m.status = ""
 		}
@@ -532,7 +644,9 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.modal.update(msg)
 		}
-		tasks := m.visible()
+		rows := m.rows()
+		current, onTask := m.current()
+		heading, onHeading := m.currentHeading()
 		switch key.String() {
 		case "q":
 			return m, tea.Quit
@@ -541,7 +655,7 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "up", "down", "j", "k":
 			step := direction(key.String())
 			if m.right {
-				m.cursor = moveCursor(m.cursor, step, len(tasks))
+				m.cursor = moveCursor(m.cursor, step, len(rows))
 			} else {
 				next := moveCursor(m.side, step, firstProject+len(m.activeProjects()))
 				if next != m.side {
@@ -562,8 +676,10 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				selected := 0
 				if headings := m.project(m.projectID()).headings(); len(headings) > 0 {
 					choices = append([]string{"No heading"}, headings...)
-					if m.right && m.cursor < len(tasks) {
-						selected = headingIndex(tasks[m.cursor], headings) + 1
+					if m.right && onTask {
+						selected = headingIndex(current, headings) + 1
+					} else if m.right && onHeading {
+						selected = heading + 1
 					}
 				}
 				m.modal = newForm("task", "Add task", choices, "Title", "Due date (optional)")
@@ -578,11 +694,11 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.modal = newForm("heading", "New heading", nil, "Name")
 				return m, textBlink()
 			case "d":
-				if !m.right || m.cursor >= len(tasks) {
+				if !m.right || !onTask {
 					return m, nil
 				}
-				m.modal = newForm("due", "Due date · "+safeText(tasks[m.cursor].Title), nil, "Due")
-				m.modal.fields[0].SetValue(tasks[m.cursor].DueDate)
+				m.modal = newForm("due", "Due date · "+safeText(current.Title), nil, "Due")
+				m.modal.fields[0].SetValue(current.DueDate)
 				m.modal.fields[0].CursorEnd()
 				m.modal.hint = "today · tom · fri · +3 · +2w · 12-25 · empty clears · Enter save"
 				return m, textBlink()
@@ -590,10 +706,10 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.modal = newForm("project", "New project", nil, "Name")
 				return m, textBlink()
 			case "m":
-				if !m.right || m.cursor >= len(tasks) {
+				if !m.right || !onTask {
 					return m, nil
 				}
-				current := moveTarget{tasks[m.cursor].ProjectID, tasks[m.cursor].heading()}
+				from := moveTarget{current.ProjectID, current.heading()}
 				choices := []string{"Inbox"}
 				m.moveTargets = []moveTarget{{}}
 				selected := 0
@@ -605,9 +721,9 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.moveTargets = append(m.moveTargets, moveTarget{p.ID, h})
 					}
 				}
-				if i := slices.Index(m.moveTargets, current); i >= 0 {
+				if i := slices.Index(m.moveTargets, from); i >= 0 {
 					selected = i
-				} else if i := slices.Index(m.moveTargets, moveTarget{projectID: current.projectID}); i >= 0 {
+				} else if i := slices.Index(m.moveTargets, moveTarget{projectID: from.projectID}); i >= 0 {
 					selected = i
 				}
 				m.modal = newForm("move", "Move task", choices)
@@ -617,17 +733,37 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "c":
 				if m.projectID() != "" {
 					m.showDone = !m.showDone
-					m.cursor = moveCursor(m.cursor, 0, len(m.visible()))
+					m.cursor = moveCursor(m.cursor, 0, len(m.rows()))
 				}
 			case "enter", "e":
-				if m.cursor < len(tasks) {
-					return m, m.edit(tasks[m.cursor])
+				if onTask {
+					return m, m.edit(current)
 				}
-			case " ":
-				if m.cursor >= len(tasks) || (!m.right && tasks[m.cursor].Status != "done") {
+				if onHeading {
+					m.headingEdit = heading
+					m.modal = newForm("rename-heading", "Rename heading", nil, "Name")
+					m.modal.fields[0].SetValue(m.project(m.projectID()).headings()[heading])
+					m.modal.fields[0].CursorEnd()
+					return m, textBlink()
+				}
+			case "x":
+				if !m.right || !onHeading {
 					return m, nil
 				}
-				selected := tasks[m.cursor]
+				m.headingEdit = heading
+				name := m.project(m.projectID()).headings()[heading]
+				count := len(m.headingTasks(m.projectID(), name))
+				m.modal = newForm("delete-heading", fmt.Sprintf("Delete heading %q?", safeText(name)), nil)
+				m.modal.message = fmt.Sprintf("Its %d tasks stay in the project, without a heading.", count)
+				if count == 1 {
+					m.modal.message = "Its 1 task stays in the project, without a heading."
+				}
+				m.modal.hint = "Enter delete · Esc cancel"
+			case " ":
+				if !onTask || (!m.right && current.Status != "done") {
+					return m, nil
+				}
+				selected := current
 				status := "done"
 				if selected.Status == "done" {
 					status = "todo"
@@ -681,24 +817,26 @@ func (m *tasksModel) View() string {
 	today := time.Now().Format(time.DateOnly)
 	var lines []string
 	headings := m.project(id).headings()
-	shown := -1
-	// showHeadings draws project headings up to and including last, so empty headings still appear.
-	showHeadings := func(last int) {
-		for ; shown < last; shown++ {
+	cursorLine := 0
+	rowList := m.rows()
+	for i, r := range rowList {
+		if i == m.cursor {
+			cursorLine = len(lines)
+		}
+		if r.heading >= 0 {
 			if len(lines) > 0 {
 				lines = append(lines, "")
+				if i == m.cursor {
+					cursorLine++
+				}
 			}
-			name := clip(safeText(headings[shown+1]), cw-4)
+			name := clip(safeText(headings[r.heading]), cw-6)
 			rule := strings.Repeat("─", max(0, cw-3-lipWidth(name)))
-			lines = append(lines, "  "+projectHeader.Render(name)+" "+muted.Render(rule))
+			lines = append(lines, row(projectHeader.Render(name)+" "+muted.Render(rule), i, m.cursor, cw))
+			continue
 		}
-	}
-	cursorLine := 0
-	for i, t := range tasks {
-		if id != "" {
-			showHeadings(headingIndex(t, headings))
-		}
-		if id == "" && (i == 0 || areaHeading(t) != areaHeading(tasks[i-1])) {
+		t := r.task
+		if id == "" && (i == 0 || areaHeading(t) != areaHeading(rowList[i-1].task)) {
 			heading := areaHeading(t)
 			if heading == "" {
 				heading = "No Area"
@@ -745,14 +883,15 @@ func (m *tasksModel) View() string {
 		}
 		lines = append(lines, row(title, i, m.cursor, cw))
 	}
-	if id != "" {
-		showHeadings(len(headings) - 1)
-	}
 	start := startRow(cursorLine, rows)
 	right = append(right, lines[start:min(len(lines), start+rows)]...)
 	content := strings.Join(right, "\n")
 	if m.modal != nil {
 		content = m.modal.view(rw)
 	}
-	return m.draw(strings.Join(left, "\n"), content, "Tab · j/k · ␣ check · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · q quit")
+	footer := "Tab · j/k · ␣ check · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · q quit"
+	if _, onHeading := m.currentHeading(); onHeading && m.right {
+		footer = "Tab · j/k · e rename heading · x delete heading · a add task here · H new heading · q quit"
+	}
+	return m.draw(strings.Join(left, "\n"), content, footer)
 }

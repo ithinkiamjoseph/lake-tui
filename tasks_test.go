@@ -142,3 +142,59 @@ func TestDueDateAndHeadingWrites(t *testing.T) {
 		t.Fatalf("add writes = %v", writes)
 	}
 }
+
+func TestRenameAndDeleteHeading(t *testing.T) {
+	var writes []string
+	c := testClient(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet {
+			return response(200, `[{"metadata":{},"updated_at":"2026-12-01T00:00:00+00:00"}]`)
+		}
+		body, _ := io.ReadAll(r.Body)
+		writes = append(writes, r.URL.Path+" "+r.URL.Query().Get("id")+" "+string(body))
+		return response(200, `[{"id":"x"}]`)
+	})
+	m := headingProject()
+	m.api = c
+	// Rows: Loose task, Stale heading, [Next], Next thing, [Task Features], Feature work, [Empty].
+	m.cursor = 2
+	if h, ok := m.currentHeading(); !ok || h != 0 {
+		t.Fatalf("cursor 2 should be the Next heading, got %d %v", h, ok)
+	}
+	if view := m.View(); !strings.Contains(view, "› Next ─") || !strings.Contains(view, "e rename heading") {
+		t.Fatalf("heading row not selectable:\n%s", view)
+	}
+
+	press(m, "e")
+	m.modal.fields[0].SetValue("task features")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.modal == nil || m.modal.message == "" {
+		t.Fatal("rename onto another heading accepted")
+	}
+	m.modal.fields[0].SetValue("Now")
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if msg := cmd().(taskChanged); msg.err != nil || msg.action != "Heading renamed" {
+		t.Fatalf("rename: %+v", msg)
+	}
+	if len(writes) != 2 || !strings.Contains(writes[0], `/rest/v1/tasks eq.next {"metadata":{"heading":"Now"}}`) ||
+		!strings.Contains(writes[1], `/rest/v1/projects eq.p {"metadata":{"headings":["Now","Task Features","Empty"]}}`) {
+		t.Fatalf("rename writes = %v", writes)
+	}
+
+	m.busy, writes = false, nil
+	m.cursor = 4 // Task Features
+	press(m, "x")
+	if !strings.Contains(m.modal.message, "1 task stays") {
+		t.Fatalf("delete confirm = %q", m.modal.message)
+	}
+	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if msg := cmd().(taskChanged); msg.err != nil || msg.action != "Heading deleted" {
+		t.Fatalf("delete: %+v", msg)
+	}
+	if len(writes) != 2 || !strings.Contains(writes[0], `"headings":["Next","Empty"]`) ||
+		!strings.Contains(writes[1], `/rest/v1/tasks eq.feature {"metadata":{"heading":""}}`) {
+		t.Fatalf("delete writes = %v", writes)
+	}
+	if m.project("p").headings()[1] != "Task Features" {
+		t.Fatal("submit should not change local headings before the reload")
+	}
+}
