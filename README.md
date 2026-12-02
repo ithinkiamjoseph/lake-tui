@@ -17,6 +17,22 @@ Run `lake today` (or `1` on the home screen) to see the day in one place: that d
 | `h` / `l`, `t` | Previous or next day, back to today |
 | `r` | Reload |
 
+## Tasks
+
+Run `lake tasks` (or `2` on the home screen) for Things-style views and projects. In the task list:
+
+| Key | Action |
+| --- | --- |
+| `Enter` | Open the task's detail screen |
+| `Space` | Check off or reopen the task |
+| `!` | Mark or unmark the task important (priority 1, a red `!` before its title) |
+| `A` | Change its areas: personal, homelife, perimeter, any mix, or none |
+| `d`, `e`, `m` | Due date, notes in `$EDITOR`, move to a project or heading |
+
+The detail screen shows the task's place, areas, when, due date, reminder, importance, notes and comments. Edit them with `t` title, `s` when, `d` due, `r` reminder, `!` important, `A` areas, `e` notes and `c` add a comment. `j` / `k` steps to the next task, `PgUp` / `PgDn` scrolls, and `Esc` returns to the list.
+
+Reminders take `fri 9am`, `tomorrow 2pm`, `8:30am`, `12-24 8am` or `+2h`; a date alone means 9am. They are saved as `metadata.remind_at`, and the `send-reminders` function pushes them to your phone when they come due. A task with a reminder still to come shows ◷ and its time in the list.
+
 ## Capture
 
 `lake capture "text"` sends text straight to Concierge, like the `lake-capture` script, and prints and notifies where it was filed. Run `lake capture` alone to type a line at a prompt. Both need `CAPTURE_SECRET`.

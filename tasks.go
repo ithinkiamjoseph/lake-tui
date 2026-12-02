@@ -28,6 +28,7 @@ type task struct {
 	DoDate    string    `json:"do_date"`
 	DueDate   string    `json:"due_date"`
 	Status    string    `json:"status"`
+	Priority  int       `json:"priority"`
 	Areas     []string  `json:"areas"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Metadata  metadata  `json:"metadata"`
@@ -147,6 +148,10 @@ type tasksModel struct {
 	headingEdit  int
 	completed    []string
 	showDone     bool
+	detail       string // id of the task whose detail screen is open
+	detailScroll int
+	comments     []taskComment
+	commentsErr  string
 }
 
 func newTasks(c *client) *tasksModel {
@@ -159,7 +164,7 @@ func (m *tasksModel) load() tea.Cmd {
 		if err != nil {
 			return tasksLoaded{err: err}
 		}
-		tasks, err := listRows[task](m.api, "tasks", "id,title,project_id,do_date,due_date,status,areas,updated_at,metadata", "due_date.asc.nullslast,id.asc", nil)
+		tasks, err := listRows[task](m.api, "tasks", "id,title,project_id,do_date,due_date,status,priority,areas,updated_at,metadata", "due_date.asc.nullslast,id.asc", nil)
 		return tasksLoaded{projects, tasks, err}
 	}
 }
@@ -462,7 +467,12 @@ func (m *tasksModel) submit() tea.Cmd {
 			return nil
 		})
 	}
-	t, selected := m.current()
+	t, selected := m.target()
+	if selected {
+		if handled, cmd := m.submitDetail(f, t); handled {
+			return cmd
+		}
+	}
 	switch f.kind {
 	case "move":
 		if !selected {
@@ -599,6 +609,17 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			err := updateMetadata(m.api, "tasks", msg.task.ID, "notes", msg.content)
 			return taskChanged{err: err, action: "Task notes saved", draft: msg.path}
 		}
+	case taskCommentsLoaded:
+		if msg.taskID == m.detail {
+			m.comments, m.commentsErr = msg.comments, ""
+			if m.comments == nil {
+				m.comments = []taskComment{}
+			}
+			if msg.err != nil {
+				m.commentsErr = msg.err.Error()
+			}
+		}
+		return m, nil
 	case taskChanged:
 		m.busy = false
 		m.status = resultStatus(msg.err, msg.action)
@@ -627,6 +648,10 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_ = os.Remove(msg.draft)
 		}
 		m.busy = true
+		if m.detail != "" {
+			// Comments may have changed too.
+			return m, tea.Batch(m.load(), m.loadComments(m.detail))
+		}
 		return m, m.load()
 	}
 
@@ -644,6 +669,11 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.modal.update(msg)
 		}
+		if m.detail != "" && m.right {
+			if handled, cmd := m.detailKey(key.String()); handled {
+				return m, cmd
+			}
+		}
 		rows := m.rows()
 		current, onTask := m.current()
 		heading, onHeading := m.currentHeading()
@@ -659,7 +689,7 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				next := moveCursor(m.side, step, firstProject+len(m.activeProjects()))
 				if next != m.side {
-					m.side, m.cursor = next, 0
+					m.side, m.cursor, m.detail = next, 0, ""
 				}
 			}
 		default:
@@ -735,7 +765,26 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.showDone = !m.showDone
 					m.cursor = moveCursor(m.cursor, 0, len(m.rows()))
 				}
-			case "enter", "e":
+			case "!":
+				if m.right && onTask {
+					return m, m.toggleImportant(current)
+				}
+			case "A":
+				if m.right && onTask {
+					m.editAreas(current)
+				}
+			case "enter":
+				if onTask {
+					return m, m.openDetail(current)
+				}
+				if onHeading {
+					m.headingEdit = heading
+					m.modal = newForm("rename-heading", "Rename heading", nil, "Name")
+					m.modal.fields[0].SetValue(m.project(m.projectID()).headings()[heading])
+					m.modal.fields[0].CursorEnd()
+					return m, textBlink()
+				}
+			case "e":
 				if onTask {
 					return m, m.edit(current)
 				}
@@ -871,8 +920,13 @@ func (m *tasksModel) View() string {
 		if t.Status == "done" {
 			checkbox = "[x] "
 		}
+		checkbox += t.titlePrefix()
 		if metadataValue[string](t.Metadata, "notes") != "" {
 			checkbox += muted.Render("≡ ")
+		}
+		if at, ok := t.pendingReminder(); ok {
+			details = append(details, muted.Render("◷ "+reminderLabel(at, time.Now())))
+			metadata = "  " + strings.Join(details, "  ")
 		}
 		title := checkbox + safeText(t.Title)
 		if lipWidth(metadata)+8 < cw-2 {
@@ -885,12 +939,23 @@ func (m *tasksModel) View() string {
 	}
 	start := startRow(cursorLine, rows)
 	right = append(right, lines[start:min(len(lines), start+rows)]...)
+	if t, ok := m.detailTask(); ok {
+		detail := m.detailLines(t, cw)
+		visible := rows + 1
+		if id != "" {
+			visible++ // the project header rows are replaced too
+		}
+		m.detailScroll = max(0, min(m.detailScroll, len(detail)-visible))
+		right = detail[m.detailScroll:min(len(detail), m.detailScroll+visible)]
+	}
 	content := strings.Join(right, "\n")
 	if m.modal != nil {
 		content = m.modal.view(rw)
 	}
-	footer := "Tab · j/k · ␣ check · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · " + exitHint("q")
-	if _, onHeading := m.currentHeading(); onHeading && m.right {
+	footer := "Enter open · ␣ check · ! important · A area · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · " + exitHint("q")
+	if m.detail != "" && m.right {
+		footer = "Esc back · j/k next task · t title · s when · d due · r remind · ! important · A area · e notes · c comment · m move · ␣ done · PgUp/PgDn"
+	} else if _, onHeading := m.currentHeading(); onHeading && m.right {
 		footer = "Tab · j/k · e rename heading · x delete heading · a add task here · H new heading · " + exitHint("q")
 	}
 	return m.draw(strings.Join(left, "\n"), content, footer)

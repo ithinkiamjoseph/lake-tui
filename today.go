@@ -77,7 +77,7 @@ func loadToday(api *client, day time.Time) todayLoaded {
 		errs = append(errs, loaded.calendar.err.Error())
 	}
 	var err error
-	if loaded.tasks, err = listRows[task](api, "tasks", "id,title,project_id,do_date,due_date,status,areas,updated_at,metadata", "due_date.asc.nullslast,id.asc", nil); err != nil {
+	if loaded.tasks, err = listRows[task](api, "tasks", "id,title,project_id,do_date,due_date,status,priority,areas,updated_at,metadata", "due_date.asc.nullslast,id.asc", nil); err != nil {
 		errs = append(errs, "tasks: "+err.Error())
 	}
 	if loaded.projects, err = listRows[project](api, "projects", "id,name,status", "name.asc,id.asc", nil); err != nil {
@@ -471,6 +471,7 @@ func (m *todayModel) taskLine(t task, width int, names map[string]string) string
 	if t.Status == "done" {
 		title = muted.Render(title)
 	}
+	title = t.titlePrefix() + title
 	return box + clip(title, max(1, width-4-lipWidth(suffix))) + suffix
 }
 
