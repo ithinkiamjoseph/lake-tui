@@ -20,10 +20,16 @@ type captureReply struct {
 }
 
 func (c *client) fileNote(n note) (string, error) {
+	return c.capture(n.Title + "\n\n" + n.Content)
+}
+
+// capture sends text to Concierge's ingest-capture, like the lake-capture script,
+// and describes where it was filed.
+func (c *client) capture(text string) (string, error) {
 	if c.CaptureSecret == "" {
 		return "", errors.New("set CAPTURE_SECRET in config.json or LAKE_CAPTURE_SECRET")
 	}
-	body := map[string]string{"raw_text": n.Title + "\n\n" + n.Content, "source": "api"}
+	body := map[string]string{"raw_text": text, "source": "api"}
 	var reply captureReply
 	headers := make(http.Header)
 	headers.Set("x-capture-secret", c.CaptureSecret)

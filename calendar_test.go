@@ -157,3 +157,15 @@ func TestCalendarAddAndEditEvent(t *testing.T) {
 		t.Fatalf("delete writes = %v", writes)
 	}
 }
+
+func TestDayMovesKeepTheDate(t *testing.T) {
+	late := time.Date(2026, 12, 2, 23, 30, 0, 0, time.Local)
+	want := time.Date(2026, 12, 2, 0, 0, 0, 0, time.Local)
+	c := newCalendar(nil)
+	c.moveDay(late)
+	d := newToday(nil)
+	d.setDay(late)
+	if !c.day.Equal(want) || !d.day.Equal(want) {
+		t.Fatalf("an evening time moved the day: calendar %v, today %v", c.day, d.day)
+	}
+}

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -40,7 +42,7 @@ func login(c *client) error {
 }
 
 func run(args []string) error {
-	const usage = "Usage: lake [login|tasks|notes|people|calendar|ask|stream|health|bible] [reference]\nRun lake on its own for the home screen."
+	const usage = "Usage: lake [today|tasks|notes|people|calendar|ask|stream|health|login]\n       lake bible [reference]\n       lake capture [text]\nRun lake on its own for the home screen."
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Println(usage)
 		return nil
@@ -49,7 +51,9 @@ func run(args []string) error {
 	if len(args) > 0 {
 		command = args[0]
 	}
-	if command != "bible" && command != "home" && (len(args) != 1 || (command != "login" && command != "tasks" && command != "notes" && command != "people" && command != "ask" && command != "calendar" && command != "stream" && command != "health")) {
+	takesText := command == "bible" || command == "capture"
+	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "calendar", "ask", "stream", "health", "bible", "capture"}, command)
+	if !known || (!takesText && len(args) > 1) {
 		return errors.New(usage)
 	}
 	home, err := os.UserHomeDir()
@@ -63,6 +67,9 @@ func run(args []string) error {
 	if command == "login" {
 		return login(c)
 	}
+	if command == "capture" {
+		return captureCommand(c, args[1:])
+	}
 	if err := readJSON(filepath.Join(c.dir, "session.json"), &c.session); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("run lake login first")
@@ -73,6 +80,8 @@ func run(args []string) error {
 	switch command {
 	case "home":
 		model = newHome(c)
+	case "today":
+		model = newToday(c)
 	case "notes":
 		model = newNotes(c)
 	case "people":
@@ -90,6 +99,40 @@ func run(args []string) error {
 	}
 	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 	return err
+}
+
+// captureCommand is the lake-capture script: text from the arguments or one
+// prompted line, sent to Concierge, with the result printed and notified.
+func captureCommand(c *client, args []string) error {
+	text := strings.Join(args, " ")
+	if len(args) == 0 {
+		fmt.Print("\033[38;2;254;80;0m● Lake Capture\033[0m\n› ")
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		text = line
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	result, err := c.capture(strings.TrimSpace(text))
+	notify := func(urgent bool, title, body string) {
+		if path, lookErr := exec.LookPath("notify-send"); lookErr == nil {
+			flags := []string{title, body}
+			if urgent {
+				flags = append([]string{"-u", "critical"}, flags...)
+			}
+			_ = exec.Command(path, flags...).Run()
+		}
+	}
+	if err != nil {
+		notify(true, "Lake → Error", err.Error())
+		return err
+	}
+	fmt.Println("Lake → " + result)
+	notify(false, "Lake Capture", result)
+	return nil
 }
 
 func main() {

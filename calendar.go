@@ -318,7 +318,7 @@ func (m *calendarModel) attendeesOf(id string) (names []string, links []attendee
 }
 
 func (m *calendarModel) moveDay(day time.Time) {
-	m.day, m.cursor = dateOf(day.Add(12*time.Hour)), 0
+	m.day, m.cursor = dateOf(day), 0
 }
 
 func (m *calendarModel) openForm(e *event) tea.Cmd {
@@ -425,7 +425,7 @@ func (m *calendarModel) submit() tea.Cmd {
 		if current.ID == "" {
 			action = "Added " + title
 		}
-		return eventChanged{action: action, id: id, selectOnDay: dateOf(start.Add(12 * time.Hour))}
+		return eventChanged{action: action, id: id, selectOnDay: dateOf(start)}
 	}
 }
 

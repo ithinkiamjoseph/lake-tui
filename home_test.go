@@ -89,16 +89,16 @@ func TestHomeOpensViewsAndReturns(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 160, Height: 24})
 	settle(t, m, m.Init())
 	view := m.View()
-	for _, s := range []string{"LAKE", "1  Tasks", "1 today", "54 notes", "54 people", "6  Bible"} {
+	for _, s := range []string{"LAKE", "1  Today", "54 captured", "2  Tasks", "1 today", "54 notes", "54 people", "7  Bible", "9  Calendar"} {
 		if !strings.Contains(view, s) {
 			t.Errorf("home missing %q:\n%s", s, view)
 		}
 	}
 
-	// 1 opens Tasks; q goes home instead of quitting.
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	// 2 opens Tasks; q goes home instead of quitting.
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
 	settle(t, m, cmd)
-	if m.active != 0 || !strings.Contains(m.View(), "Call plumber") || !strings.Contains(m.View(), "q home") {
+	if m.active != 1 || !strings.Contains(m.View(), "Call plumber") || !strings.Contains(m.View(), "q home") {
 		t.Fatalf("tasks not shown:\n%s", m.View())
 	}
 	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
@@ -108,11 +108,11 @@ func TestHomeOpensViewsAndReturns(t *testing.T) {
 	}
 
 	// Notes: typing, then Ctrl+Q saves before returning home.
-	m.cursor = 1
+	m.cursor = 2
 	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	settle(t, m, cmd)
-	notes := m.views[1].(*notesModel)
-	if m.active != 1 || !notes.editor.Focused() {
+	notes := m.views[2].(*notesModel)
+	if m.active != 2 || !notes.editor.Focused() {
 		t.Fatalf("notes not focused:\n%s", m.View())
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Draft")})
@@ -123,9 +123,9 @@ func TestHomeOpensViewsAndReturns(t *testing.T) {
 	}
 
 	// Reopening keeps the same notes session.
-	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
 	settle(t, m, cmd)
-	if m.views[1] != notes || notes.active.Content != "Draft" {
+	if m.views[2] != notes || notes.active.Content != "Draft" {
 		t.Fatal("notes session was not kept")
 	}
 
@@ -142,9 +142,9 @@ func TestBackgroundSavesReachClosedViews(t *testing.T) {
 	c, _ := homeClient(t)
 	m := newHome(c)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
 	settle(t, m, cmd)
-	notes := m.views[1].(*notesModel)
+	notes := m.views[2].(*notesModel)
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
 	tick := noteSaveTick{draft: notes.active, revision: notes.active.revision}
 	m.active = -1 // the debounce fires after leaving notes

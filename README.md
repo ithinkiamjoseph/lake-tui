@@ -1,8 +1,24 @@
 # Lake
 
-Run `lake` on its own for the home screen: Tasks, Notes, People, Stream, Health, Bible, Ask and Calendar in one app. Press `1`–`8` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
+Run `lake` on its own for the home screen: Today, Tasks, Notes, People, Stream, Health, Bible, Ask and Calendar in one app. Press `1`–`9` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
 
-Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask` or `lake calendar`.
+Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask`, `lake calendar` or `lake today`.
+
+## Today
+
+Run `lake today` (or `1` on the home screen) to see the day in one place: its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
+
+| Key | Action |
+| --- | --- |
+| `c` | Capture text. `Enter` sends it to Concierge; `Alt+Enter` adds a line; `Esc` closes the box. |
+| `j` / `k` | Move through tasks and captures |
+| `Space` | Check off the selected task |
+| `h` / `l`, `t` | Previous or next day, back to today |
+| `r` | Reload |
+
+## Capture
+
+`lake capture "text"` sends text straight to Concierge, like the `lake-capture` script, and prints and notifies where it was filed. Run `lake capture` alone to type a line at a prompt. Both need `CAPTURE_SECRET`.
 
 ## Bible Study
 
@@ -68,7 +84,7 @@ Run `lake people` to browse everyone in Lake's `core.people` table, grouped into
 
 ## Ask
 
-Run `lake ask` (or `7` on the home screen) to ask questions about what's in Lake. It uses the same `ask-lake` edge function as Ask on the Lake page, authenticated with the `CAPTURE_SECRET` Lake already uses for Concierge.
+Run `lake ask` (or `8` on the home screen) to ask questions about what's in Lake. It uses the same `ask-lake` edge function as Ask on the Lake page, authenticated with the `CAPTURE_SECRET` Lake already uses for Concierge.
 
 Fast mode, the default, streams the answer as it's written. `Ctrl+T` switches to careful mode, which plans which records to read before answering. Each answer shows whether it came from your lake, its sources, and what to capture when the answer isn't there yet. Questions from the session stay in the left pane.
 
@@ -84,7 +100,7 @@ Set `LAKE_ASK_URL` to use a different endpoint. Ask runs in `us-west-2`, next to
 
 ## Calendar
 
-Run `lake calendar` (or `8` on the home screen) for the events in `core.calendar_events`. The left pane shows the month, with days that have events highlighted, and the next two weeks. The right pane lists the selected day's events with their time, place and who's going.
+Run `lake calendar` (or `9` on the home screen) for the events in `core.calendar_events`. The left pane shows the month, with days that have events highlighted, and the next two weeks. The right pane lists the selected day's events with their time, place and who's going.
 
 | Key | Action |
 | --- | --- |

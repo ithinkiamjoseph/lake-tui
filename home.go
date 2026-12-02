@@ -30,6 +30,7 @@ type homeView struct {
 }
 
 var homeViews = []homeView{
+	{"Today", func(c *client) tea.Model { return newToday(c) }},
 	{"Tasks", func(c *client) tea.Model { return newTasks(c) }},
 	{"Notes", func(c *client) tea.Model { return newNotes(c) }},
 	{"People", func(c *client) tea.Model { return newPeople(c) }},
@@ -68,14 +69,22 @@ func newHome(c *client) *homeModel {
 
 func (m *homeModel) Init() tea.Cmd { return m.loadSummary() }
 
-// count asks PostgREST for a row total without fetching the rows.
+// count asks PostgREST for a row total without fetching the rows, skipping soft-deleted rows.
 func (c *client) count(table string, filters url.Values) (int, error) {
+	if filters == nil {
+		filters = url.Values{}
+	}
+	filters.Set("deleted_at", "is.null")
+	return c.countAll(table, filters)
+}
+
+// countAll counts rows in a table that has no deleted_at column.
+func (c *client) countAll(table string, filters url.Values) (int, error) {
 	if filters == nil {
 		filters = url.Values{}
 	}
 	filters.Set("select", "id")
 	filters.Set("limit", "1")
-	filters.Set("deleted_at", "is.null")
 	header, err := c.rest(http.MethodGet, table, filters, "count=exact", nil, nil)
 	if err != nil {
 		return 0, err
@@ -101,6 +110,11 @@ func (m *homeModel) loadSummary() tea.Cmd {
 			lines["People"] = fmt.Sprintf("%d people", n)
 		}
 		day := dateOf(time.Now())
+		captured := url.Values{}
+		captured.Add("created_at", "gte."+day.Format(time.RFC3339))
+		if n, err := api.countAll("concierge.inbox_items", captured); err == nil {
+			lines["Today"] = fmt.Sprintf("%d captured", n)
+		}
 		events := url.Values{"start_time": {"lt." + day.AddDate(0, 0, 1).Format(time.RFC3339)}, "end_time": {"gt." + day.Format(time.RFC3339)}}
 		if n, err := api.count("calendar_events", events); err == nil {
 			lines["Calendar"] = fmt.Sprintf("%d today", n)
@@ -221,6 +235,6 @@ func (m *homeModel) View() string {
 	if m.status != "" {
 		lines = append(lines, "  "+muted.Render(clip(safeText(m.status), max(1, m.width-4))))
 	}
-	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–8 open · r refresh · q quit"))
+	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–9 open · r refresh · q quit"))
 	return lipgloss.NewStyle().Padding(0, 2).Render(strings.Join(lines, "\n"))
 }
