@@ -36,6 +36,7 @@ var homeViews = []homeView{
 	{"Stream", func(c *client) tea.Model { return newStream(c) }},
 	{"Health", func(c *client) tea.Model { return newHealth(c) }},
 	{"Bible", func(c *client) tea.Model { return newBible(c, "") }},
+	{"Ask", func(c *client) tea.Model { return newAsk(c) }},
 }
 
 // backHome replaces a view's quit, after the view has finished saving.
@@ -214,6 +215,6 @@ func (m *homeModel) View() string {
 	if m.status != "" {
 		lines = append(lines, "  "+muted.Render(clip(safeText(m.status), max(1, m.width-4))))
 	}
-	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–6 open · r refresh · q quit"))
+	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–7 open · r refresh · q quit"))
 	return lipgloss.NewStyle().Padding(0, 2).Render(strings.Join(lines, "\n"))
 }

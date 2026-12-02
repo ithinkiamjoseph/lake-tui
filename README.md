@@ -1,8 +1,8 @@
 # Lake
 
-Run `lake` on its own for the home screen: Tasks, Notes, People, Stream, Health and Bible in one app. Press `1`–`6` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
+Run `lake` on its own for the home screen: Tasks, Notes, People, Stream, Health, Bible and Ask in one app. Press `1`–`7` or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
 
-Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health` or `lake bible`.
+Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible` or `lake ask`.
 
 ## Bible Study
 
@@ -65,3 +65,19 @@ Run `lake people` to browse everyone in Lake's `core.people` table, grouped into
 | `/` | Search by name, relationship, alias or email |
 | `r` | Reload from Supabase |
 | `q` | Quit |
+
+## Ask
+
+Run `lake ask` (or `7` on the home screen) to ask questions about what's in Lake. It uses the same `ask-lake` edge function as Ask on the Lake page, authenticated with the `CAPTURE_SECRET` Lake already uses for Concierge.
+
+Fast mode, the default, streams the answer as it's written. `Ctrl+T` switches to careful mode, which plans which records to read before answering. Each answer shows whether it came from your lake, its sources, and what to capture when the answer isn't there yet. Questions from the session stay in the left pane.
+
+| Key | Action |
+| --- | --- |
+| `Enter` | Ask the typed question |
+| `↑` / `↓` | Show an earlier question and its answer |
+| `PgUp` / `PgDn` | Scroll a long answer |
+| `Ctrl+T` | Switch between fast and careful mode |
+| `Esc`, `Ctrl+Q` | Quit, or return home inside the app |
+
+Set `LAKE_ASK_URL` to use a different endpoint. Ask runs in `us-west-2`, next to the database; set `LAKE_ASK_REGION` to change that, or to an empty value to let Supabase choose.
