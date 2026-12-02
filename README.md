@@ -37,6 +37,23 @@ Reminders take `fri 9am`, `tomorrow 2pm`, `8:30am`, `12-24 8am` or `+2h`; a date
 
 `lake capture "text"` sends text straight to Concierge, like the `lake-capture` script, and prints and notifies where it was filed. Run `lake capture` alone to type a line at a prompt. Both need `CAPTURE_SECRET`.
 
+## Search and get, for scripts and agents
+
+`lake search` and `lake get` print plain text, or JSON with `--json`, and never open the full-screen app, so a script or an AI agent can use them like any other command. They only read. They use your `lake login` session, so they see what you see.
+
+```sh
+lake search roof estimate
+lake search "spring break" --type notes,events --since 30d
+lake search dentist --area homelife --limit 5 --json
+lake get e0e0e92b-8590-4fa8-9a9a-12ebd2ba7d63
+```
+
+`lake search` ranks matches across tasks, notes, journal entries, events, people, places, projects and the library with Lake's `core.search`. Each result shows its kind, title, date, a snippet with the matched words in `**bold**`, and its id. `--type` takes `tasks`, `notes`, `entries` (or `journal`), `events`, `people`, `places`, `projects` and `library`, comma-separated. `--area` takes `personal`, `homelife` or `perimeter`. `--since` takes a date (`2026-11-01`) or a span back from today (`7d`, `2w`). Search words follow web-search rules: `"exact phrase"`, `-exclude` and `or`.
+
+`lake get <id>` prints one record: its fields, its text, and every link to or from it, such as the people an event is with or the journal entries that mention a task. Add `--type comments` for a record that search doesn't cover. `--json` prints `{"table", "record", "links"}`.
+
+`lake search --help` and `lake get --help` are the full manual.
+
 ## Bible Study
 
 Run `lake bible` and enter a passage, or open one directly with `lake bible proverbs30` or `lake bible prov30:1-15`. References also accept spaces and numbered books, such as `1 John 2:1-3`.
