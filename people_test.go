@@ -50,8 +50,13 @@ func TestPeopleListAndDetail(t *testing.T) {
 		t.Fatalf("order = %v", names)
 	}
 	m.cursor = 1
+	m.links = map[string][]personLink{"p": {
+		{ItemID: "p", Relation: "mentions", OtherTable: "notes", OtherTitle: "Call about school", CreatedAt: time.Date(2026, 11, 20, 12, 0, 0, 0, time.Local)},
+		{ItemID: "p", Relation: "attendee", OtherTable: "entries", OtherTitle: "Dinner"},
+	}}
 	view := m.View()
-	for _, s := range []string{"FAMILY", "CONTACTS", "› Beth", "beth@example.test", "fax", "B", "NOTES", "likes"} {
+	for _, s := range []string{"FAMILY", "CONTACTS", "› Beth", "beth@example.test", "fax", "B", "NOTES", "likes",
+		"LINKS · 2", "Note    Call about school  Nov 20, 2026", "Entry   Dinner  attendee"} {
 		if !strings.Contains(view, s) {
 			t.Errorf("view missing %q:\n%s", s, view)
 		}
@@ -118,5 +123,26 @@ func TestPeopleEditAndAdd(t *testing.T) {
 	if len(writes) != 1 || !strings.HasPrefix(writes[0], "POST") || !strings.Contains(writes[0], `"role":"contact"`) ||
 		!strings.Contains(writes[0], `"visibility":"private"`) || !strings.Contains(writes[0], `"relationship":"dentist"`) {
 		t.Fatalf("add writes = %v", writes)
+	}
+}
+
+func TestLoadPeopleQueriesLinksView(t *testing.T) {
+	c := testClient(func(r *http.Request) (*http.Response, error) {
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/rest/v1/people":
+			return response(200, `[{"id":"p","name":"Beth","role":"parent"}]`)
+		case "/rest/v1/v_item_links":
+			if q.Get("item_table") != "eq.people" || q.Has("deleted_at") || r.Header.Get("Accept-Profile") != "core" {
+				t.Fatalf("bad links query %s", r.URL)
+			}
+			return response(200, `[{"item_id":"p","direction":"in","relation":"mentions","other_table":"tasks","other_title":"Call Beth"}]`)
+		}
+		t.Fatalf("unexpected request %s", r.URL)
+		return nil, nil
+	})
+	loaded := loadPeople(c)
+	if loaded.err != nil || len(loaded.links["p"]) != 1 || loaded.links["p"][0].OtherTitle != "Call Beth" {
+		t.Fatalf("loaded = %+v", loaded)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -72,8 +73,39 @@ func birthdayDetail(birthday string, now time.Time) string {
 	return fmt.Sprintf("%s · age %d · %s", birthday, age, when)
 }
 
+// personLink is a row of core.v_item_links: something linked to a person, with its title.
+type personLink struct {
+	ItemID     string    `json:"item_id"`
+	Direction  string    `json:"direction"`
+	Relation   string    `json:"relation"`
+	OtherTable string    `json:"other_table"`
+	OtherTitle string    `json:"other_title"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// linkKinds names the tables links come from; others show their table name.
+var linkKinds = map[string]string{
+	"notes": "Note", "tasks": "Task", "entries": "Entry", "projects": "Project", "people": "Person",
+	"library": "Library", "places": "Place", "calendar_events": "Event", "records": "Record",
+}
+
+func (c *client) personLinks() (map[string][]personLink, error) {
+	filters := url.Values{"item_table": {"eq.people"}}
+	links, err := listRowsWithSoftDelete[personLink](c, "v_item_links",
+		"item_id,direction,relation,other_table,other_title,created_at", "created_at.desc,link_id.asc", filters, false)
+	if err != nil {
+		return nil, err
+	}
+	byPerson := map[string][]personLink{}
+	for _, l := range links {
+		byPerson[l.ItemID] = append(byPerson[l.ItemID], l)
+	}
+	return byPerson, nil
+}
+
 type peopleLoaded struct {
 	people []person
+	links  map[string][]personLink
 	err    error
 }
 
@@ -94,6 +126,7 @@ type peopleModel struct {
 	frame
 	api       *client
 	people    []person
+	links     map[string][]personLink
 	cursor    int
 	search    textinput.Model
 	searching bool
@@ -110,10 +143,19 @@ func newPeople(c *client) *peopleModel {
 
 func (m *peopleModel) load() tea.Cmd {
 	api := m.api
-	return func() tea.Msg {
-		people, err := listRows[person](api, "people", personColumns, "name.asc,id.asc", nil)
-		return peopleLoaded{people, err}
+	return func() tea.Msg { return loadPeople(api) }
+}
+
+func loadPeople(api *client) peopleLoaded {
+	people, err := listRows[person](api, "people", personColumns, "name.asc,id.asc", nil)
+	if err != nil {
+		return peopleLoaded{err: err}
 	}
+	links, err := api.personLinks()
+	if err != nil {
+		err = fmt.Errorf("links unavailable: %w", err)
+	}
+	return peopleLoaded{people, links, err}
 }
 
 func (m *peopleModel) Init() tea.Cmd { return m.load() }
@@ -248,11 +290,14 @@ func (m *peopleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case peopleLoaded:
 		m.busy = false
-		if msg.err != nil {
+		if msg.people == nil && msg.err != nil {
 			m.status = resultStatus(msg.err, "")
 			return m, nil
 		}
-		m.people = msg.people
+		m.people, m.links = msg.people, msg.links
+		if msg.err != nil {
+			m.status = resultStatus(msg.err, "")
+		}
 		m.cursor = moveCursor(m.cursor, 0, len(m.visible()))
 		if m.status == "Loading people…" || m.status == "Refreshing…" {
 			m.status = ""
@@ -272,10 +317,7 @@ func (m *peopleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.busy = true
 		api := m.api
-		return m, func() tea.Msg {
-			people, err := listRows[person](api, "people", personColumns, "name.asc,id.asc", nil)
-			return peopleReloaded{peopleLoaded{people, err}, msg}
-		}
+		return m, func() tea.Msg { return peopleReloaded{loadPeople(api), msg} }
 	case peopleReloaded:
 		m.Update(msg.peopleLoaded)
 		// Keep the cursor on the person just saved or added.
@@ -418,6 +460,7 @@ func (m *peopleModel) detail(p person, width int) []string {
 		field(key, strings.Trim(string(p.ContactInfo[key]), `"`))
 	}
 	field("Visibility", p.Visibility)
+	lines = append(lines, m.linkLines(p, width)...)
 	lines = append(lines, "", muted.Render("NOTES"))
 	if strings.TrimSpace(p.Notes) == "" {
 		lines = append(lines, muted.Render("No notes · press n to write some"))
@@ -488,4 +531,38 @@ func (m *peopleModel) View() string {
 		footer = "Type to filter · Enter keep · Esc clear"
 	}
 	return m.draw(strings.Join(left, "\n"), content, footer)
+}
+
+// linkLines lists what mentions or is linked to a person, newest first.
+func (m *peopleModel) linkLines(p person, width int) []string {
+	links := m.links[p.ID]
+	if len(links) == 0 {
+		return nil
+	}
+	lines := []string{"", muted.Render(fmt.Sprintf("LINKS · %d", len(links)))}
+	for _, l := range links {
+		kind := linkKinds[l.OtherTable]
+		if kind == "" {
+			kind = l.OtherTable
+		}
+		title := strings.TrimSpace(l.OtherTitle)
+		if title == "" {
+			title = "Untitled"
+		}
+		var extra []string
+		if l.Relation != "mentions" && l.Relation != "related" {
+			extra = append(extra, l.Relation)
+		}
+		if !l.CreatedAt.IsZero() {
+			extra = append(extra, l.CreatedAt.Local().Format("Jan 2, 2006"))
+		}
+		suffix := ""
+		if len(extra) > 0 {
+			suffix = "  " + muted.Render(strings.Join(extra, " · "))
+		}
+		label := area.Render(fmt.Sprintf("%-8s", kind))
+		room := max(1, width-lipWidth(label)-lipWidth(suffix))
+		lines = append(lines, clip(label+clip(safeText(title), room)+suffix, width))
+	}
+	return lines
 }
