@@ -146,6 +146,7 @@ type recordModel struct {
 	scroll    int
 	loaded    bool
 	err       error
+	preview   bool // shown beside another list: no metadata line
 }
 
 type recordLoaded struct {
@@ -183,6 +184,22 @@ func (m *recordModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.links = append(m.links, personLink{Relation: l.Relation, OtherTable: l.Table, OtherID: l.ID, OtherTitle: l.Title})
 			}
 		}
+	case agendaChanged:
+		if msg.err == nil && msg.table == m.table && msg.id == m.id && m.record != nil {
+			raw, _ := m.record["metadata"].(map[string]any)
+			if raw == nil {
+				raw = map[string]any{}
+			}
+			if msg.on {
+				raw["agenda"] = msg.at
+			} else {
+				delete(raw, "agenda")
+			}
+			m.record["metadata"] = raw
+		}
+		if status := msg.status(m); status != "" {
+			m.status = status
+		}
 	case tea.KeyMsg:
 		name := msg.String()
 		switch name {
@@ -195,6 +212,11 @@ func (m *recordModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			m.busy, m.status = true, "Refreshing…"
 			return m, m.Init()
+		case agendaKey:
+			if m.record != nil {
+				m.status = "Saving…"
+				return m, toggleAgenda(m.api, m, m.table, m.id, m.metadata())
+			}
 		case "j", "down", "k", "up", "enter", "l", "right":
 			m.focus.on = true
 			_, cmd := m.focus.key(name, m.links)
@@ -213,26 +235,26 @@ func (m *recordModel) title() string {
 	return "Untitled"
 }
 
-func (m *recordModel) View() string {
-	lw, rw, rows := m.sizes()
+// panes renders the record: its kind, title and fields for the left pane,
+// and its text and links for the right. at is the line of the selected link.
+func (m *recordModel) panes(lw, rw int) (left, right []string, at int) {
 	kind := linkKinds[m.table]
 	if kind == "" {
 		kind = tableLabel(m.table)
 	}
-	left := []string{muted.Render(strings.ToUpper(kind))}
-	var right []string
-	at := -1
+	left = []string{muted.Render(strings.ToUpper(kind))}
+	at = -1
 	if m.record != nil {
 		// The fields, as lake get prints them, without the title line or the body.
 		var out bytes.Buffer
 		fields := map[string]any{}
 		for key, value := range m.record {
-			if !slices.Contains(bodyFields, key) {
+			if !slices.Contains(bodyFields, key) && !(m.preview && key == "metadata") {
 				fields[key] = value
 			}
 		}
 		printRecord(&out, m.table, fields, nil)
-		left = append(left, accent.Bold(true).Render(clip(m.title(), lw)), "")
+		left = append(left, agendaPrefix(m.metadata())+accent.Bold(true).Render(clip(m.title(), lw)), "")
 		for _, line := range strings.Split(strings.TrimRight(out.String(), "\n"), "\n")[2:] {
 			key, value, _ := strings.Cut(line, ": ")
 			left = append(left, wrapText(area.Render(key)+" "+value, lw)...)
@@ -246,14 +268,14 @@ func (m *recordModel) View() string {
 				code := false
 				for _, line := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
 					fence := strings.HasPrefix(strings.TrimSpace(line), "```")
-					right = append(right, renderMarkdownLine(line, rw-2, code || fence)...)
+					right = append(right, renderMarkdownLine(line, rw, code || fence)...)
 					if fence {
 						code = !code
 					}
 				}
 			}
 		}
-		links, linkAt := linkList("LINKS", m.links, rw-2, m.focus.selected())
+		links, linkAt := linkList("LINKS", m.links, rw, m.focus.selected())
 		if linkAt >= 0 {
 			at = len(right) + linkAt
 		}
@@ -264,6 +286,23 @@ func (m *recordModel) View() string {
 	} else if m.err != nil {
 		left = append(left, muted.Render(clip("Couldn't load "+m.id, lw)))
 	}
+	return left, right, at
+}
+
+// metadata is the record's metadata, as the views keep it.
+func (m *recordModel) metadata() metadata {
+	md := metadata{}
+	if raw, ok := m.record["metadata"].(map[string]any); ok {
+		for key, value := range raw {
+			md = metadataWith(md, key, value)
+		}
+	}
+	return md
+}
+
+func (m *recordModel) View() string {
+	lw, rw, rows := m.sizes()
+	left, right, at := m.panes(lw, rw-2)
 	if len(left) > rows+1 {
 		left = left[:rows+1]
 	}
@@ -273,6 +312,6 @@ func (m *recordModel) View() string {
 	if len(right) > rows+1 {
 		right = right[:rows+1]
 	}
-	footer := "j/k links · Enter open · PgDn scroll · r refresh · " + exitHint("q")
+	footer := "j/k links · Enter open · * agenda · PgDn scroll · r refresh · " + exitHint("q")
 	return m.draw(strings.Join(left, "\n"), strings.Join(right, "\n"), footer)
 }

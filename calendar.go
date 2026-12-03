@@ -15,7 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-const eventColumns = "id,title,description,location,start_time,end_time,all_day,visibility,source"
+const eventColumns = "id,title,description,location,start_time,end_time,all_day,visibility,source,metadata"
 
 type event struct {
 	ID          string    `json:"id"`
@@ -27,6 +27,7 @@ type event struct {
 	AllDay      bool      `json:"all_day"`
 	Visibility  string    `json:"visibility"`
 	Source      string    `json:"source"`
+	Metadata    metadata  `json:"metadata"`
 }
 
 // attendee is a core.links row: calendar_events --attendee--> people.
@@ -472,6 +473,14 @@ type calendarReloaded struct {
 
 func (m *calendarModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case agendaChanged:
+		for i := range m.events {
+			msg.apply("calendar_events", m.events[i].ID, &m.events[i].Metadata)
+		}
+		if status := msg.status(m); status != "" {
+			m.status = status
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
@@ -655,6 +664,11 @@ func (m *calendarModel) key(key tea.KeyMsg) tea.Cmd {
 		if ok && m.right {
 			return m.editNotes(e)
 		}
+	case agendaKey:
+		if ok && m.right {
+			m.status = "Saving…"
+			return toggleAgenda(m.api, m, "calendar_events", e.ID, e.Metadata)
+		}
 	case "x":
 		if ok && m.right {
 			m.editing = &e
@@ -718,7 +732,7 @@ func (m *calendarModel) upcoming(width, count int) []string {
 			if d.Equal(today) {
 				label = "Today"
 			}
-			text := muted.Render(fmt.Sprintf("%-6s", label)) + " " + safeText(e.Title)
+			text := muted.Render(fmt.Sprintf("%-6s", label)) + " " + agendaPrefix(e.Metadata) + safeText(e.Title)
 			lines = append(lines, clip(text, width))
 			if shown++; shown >= count {
 				break
@@ -758,7 +772,7 @@ func (m *calendarModel) View() string {
 	}
 	for i, e := range events {
 		when := fmt.Sprintf("%-*s", col, e.when(m.day))
-		line := muted.Render(when) + safeText(e.Title)
+		line := muted.Render(when) + agendaPrefix(e.Metadata) + safeText(e.Title)
 		selected := -1
 		if m.right {
 			selected = m.cursor
@@ -806,7 +820,7 @@ func (m *calendarModel) View() string {
 	}
 	footer := "h/l day · j/k week · [ ] month · t today · g go to · a add · Tab events · r refresh · " + exitHint("q")
 	if m.right {
-		footer = "j/k event · e edit · n notes · x delete · a add · Tab calendar · " + exitHint("q")
+		footer = "j/k event · e edit · n notes · * agenda · x delete · a add · Tab calendar · " + exitHint("q")
 	}
 	return m.draw(strings.Join(left, "\n"), content, footer)
 }

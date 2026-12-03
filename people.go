@@ -291,6 +291,14 @@ func (m *peopleModel) editNotes(p person) tea.Cmd {
 
 func (m *peopleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case agendaChanged:
+		for i := range m.people {
+			msg.apply("people", m.people[i].ID, &m.people[i].Metadata)
+		}
+		if status := msg.status(m); status != "" {
+			m.status = status
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
@@ -459,13 +467,18 @@ func (m *peopleModel) key(key tea.KeyMsg) tea.Cmd {
 		if ok {
 			return m.editNotes(p)
 		}
+	case agendaKey:
+		if ok {
+			m.status = "Saving…"
+			return toggleAgenda(m.api, m, "people", p.ID, p.Metadata)
+		}
 	}
 	return nil
 }
 
 // detail is the person's pane, and the line of the selected link (-1 for none).
 func (m *peopleModel) detail(p person, width int) ([]string, int) {
-	lines := []string{accent.Bold(true).Render(clip(safeText(p.Name), width))}
+	lines := []string{agendaPrefix(p.Metadata) + accent.Bold(true).Render(clip(safeText(p.Name), width))}
 	subtitle := p.Role
 	if p.Relationship != "" {
 		subtitle += " · " + p.Relationship
@@ -545,7 +558,7 @@ func (m *peopleModel) View() string {
 		if i == m.cursor {
 			cursorLine = len(lines)
 		}
-		label := safeText(p.Name)
+		label := agendaPrefix(p.Metadata) + safeText(p.Name)
 		if p.Relationship != "" {
 			label += " " + muted.Render(safeText(p.Relationship))
 		}
@@ -571,7 +584,7 @@ func (m *peopleModel) View() string {
 	if m.modal != nil {
 		content = m.modal.view(cw)
 	}
-	footer := "j/k · Tab links · e edit · n notes · a add · / search · r refresh · " + exitHint("q")
+	footer := "j/k · Tab links · e edit · n notes · * agenda · a add · / search · r refresh · " + exitHint("q")
 	switch {
 	case m.searching:
 		footer = "Type to filter · Enter keep · Esc clear"

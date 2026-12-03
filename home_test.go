@@ -101,7 +101,7 @@ func TestHomeOpensViewsAndReturns(t *testing.T) {
 	// 2 opens Tasks; q goes home instead of quitting.
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
 	settle(t, m, cmd)
-	if m.active != 1 || !strings.Contains(m.View(), "Call plumber") || !strings.Contains(m.View(), "q home") {
+	if m.active != homeIndex("Tasks") || !strings.Contains(m.View(), "Call plumber") || !strings.Contains(m.View(), "q home") {
 		t.Fatalf("tasks not shown:\n%s", m.View())
 	}
 	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
@@ -111,11 +111,11 @@ func TestHomeOpensViewsAndReturns(t *testing.T) {
 	}
 
 	// Notes: typing, then Ctrl+Q saves before returning home.
-	m.cursor = 2
+	m.cursor = homeIndex("Notes")
 	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	settle(t, m, cmd)
-	notes := m.views[2].(*notesModel)
-	if m.active != 2 || !notes.editor.Focused() {
+	notes := m.views[homeIndex("Notes")].(*notesModel)
+	if m.active != homeIndex("Notes") || !notes.editor.Focused() {
 		t.Fatalf("notes not focused:\n%s", m.View())
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Draft")})
@@ -128,7 +128,7 @@ func TestHomeOpensViewsAndReturns(t *testing.T) {
 	// Reopening keeps the same notes session.
 	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
 	settle(t, m, cmd)
-	if m.views[2] != notes || notes.active.Content != "Draft" {
+	if m.views[homeIndex("Notes")] != notes || notes.active.Content != "Draft" {
 		t.Fatal("notes session was not kept")
 	}
 
@@ -147,7 +147,7 @@ func TestBackgroundSavesReachClosedViews(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
 	settle(t, m, cmd)
-	notes := m.views[2].(*notesModel)
+	notes := m.views[homeIndex("Notes")].(*notesModel)
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
 	tick := noteSaveTick{draft: notes.active, revision: notes.active.revision}
 	m.active = -1 // the debounce fires after leaving notes

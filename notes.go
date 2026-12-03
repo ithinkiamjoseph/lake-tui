@@ -522,6 +522,20 @@ func (m *notesModel) pin() tea.Cmd {
 	}
 }
 
+// agenda puts the open note on the agenda, or takes it off. A new note is
+// saved first so it has a record to mark.
+func (m *notesModel) agenda() tea.Cmd {
+	d := m.active
+	if d == nil || (d.ID == "" && !d.dirty()) {
+		return nil
+	}
+	if d.ID == "" {
+		return m.flushBefore([]*noteDraft{d}, m.agenda)
+	}
+	m.status = "Saving…"
+	return toggleAgenda(m.api, m, "notes", d.ID, d.Metadata)
+}
+
 func (m *notesModel) deleteActive() tea.Cmd {
 	d := m.active
 	return m.flushBefore([]*noteDraft{d}, func() tea.Cmd {
@@ -633,6 +647,8 @@ func (m *notesModel) key(key tea.KeyMsg) (bool, tea.Cmd) {
 			if m.active != nil {
 				return true, m.insertTime()
 			}
+		case "alt+a":
+			return true, m.agenda()
 		}
 		return false, nil
 	}
@@ -672,6 +688,8 @@ func (m *notesModel) key(key tea.KeyMsg) (bool, tea.Cmd) {
 		}
 	case "p":
 		return true, m.pin()
+	case agendaKey:
+		return true, m.agenda()
 	case "d":
 		if m.active != nil && m.active.ID != "" {
 			m.confirm = "delete"
@@ -751,6 +769,14 @@ func (m *notesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case noteSaved:
 		return m, m.savedNote(msg)
+	case agendaChanged:
+		for _, d := range m.notes {
+			msg.apply("notes", d.ID, &d.Metadata)
+		}
+		if status := msg.status(m); status != "" {
+			m.status = status
+		}
+		return m, nil
 	case notePinned:
 		msg.draft.pinning = false
 		m.status = resultStatus(msg.err, "")
@@ -879,6 +905,7 @@ func noteLabel(n note, today string, width int) string {
 	if n.pinned() {
 		prefix = accent.Render("★ ")
 	}
+	prefix += agendaPrefix(n.Metadata)
 	if n.dailyDate() == today {
 		badge := "[TODAY]"
 		if width-lipWidth(prefix) > lipWidth(badge)+1 {
@@ -951,9 +978,9 @@ func (m *notesModel) View() string {
 		}
 		canvas = lipgloss.JoinHorizontal(lipgloss.Top, pane(strings.Join(left, "\n"), lw, !m.right), canvas)
 	}
-	footer := "Esc Notes list  ^T Today  ^N New  ^P Pin  ^X Task  Alt+T Time  ^B Sidebar  ^S Save  ^F File  ^E Nvim  " + exitHint("^Q")
+	footer := "Esc Notes list  ^T Today  ^N New  ^P Pin  ^X Task  Alt+T Time  Alt+A Agenda  ^B Sidebar  ^S Save  ^F File  ^E Nvim  " + exitHint("^Q")
 	if !m.right {
-		footer = "j/k Select  Enter Edit  / Search  p Pin  d Delete  ^N New  ^T Today  ^B Hide list  " + exitHint("^Q")
+		footer = "j/k Select  Enter Edit  / Search  p Pin  * Agenda  d Delete  ^N New  ^T Today  ^B Hide list  " + exitHint("^Q")
 	}
 	return canvas + "\n" + muted.Render(ansi.Truncate(safeText(m.footerStatus()), m.width, "…")) +
 		"\n" + muted.Render(ansi.Truncate(footer, m.width, "…"))

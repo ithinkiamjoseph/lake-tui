@@ -65,6 +65,9 @@ func linksClient(t *testing.T) (*client, func() []string) {
 				return response(200, "["+l(dunePerson, "library", duneBook, "Dune")+"]")
 			}
 		case "/rest/v1/places":
+			if q.Has("metadata->>agenda") {
+				return response(200, `[]`)
+			}
 			if q.Get("id") != "eq."+dunePlace {
 				t.Errorf("place query = %v", q)
 			}

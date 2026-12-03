@@ -53,7 +53,7 @@ func run(args []string) error {
 		command = args[0]
 	}
 	takesText := command == "bible" || command == "capture" || command == "search" || command == "get" || command == "me"
-	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "library", "calendar", "ask", "stream", "health", "bible", "capture", "search", "get", "me"}, command)
+	known := slices.Contains([]string{"home", "login", "today", "agenda", "tasks", "notes", "people", "library", "calendar", "ask", "stream", "health", "bible", "capture", "search", "get", "me"}, command)
 	if !known || (!takesText && len(args) > 1) {
 		return errors.New(usage)
 	}
@@ -102,6 +102,8 @@ func run(args []string) error {
 		model = newHome(c)
 	case "today":
 		model = newToday(c)
+	case "agenda":
+		model = newAgenda(c)
 	case "notes":
 		model = newNotes(c)
 	case "people":
@@ -121,7 +123,7 @@ func run(args []string) error {
 	}
 	if command != "home" {
 		// On its own, a view still opens links in the others.
-		names := map[string]string{"today": "Today", "notes": "Notes", "people": "People", "library": "Library", "ask": "Ask",
+		names := map[string]string{"today": "Today", "agenda": "Agenda", "notes": "Notes", "people": "People", "library": "Library", "ask": "Ask",
 			"calendar": "Calendar", "stream": "Stream", "health": "Health", "bible": "Bible"}
 		model = newSingle(c, cmp.Or(names[command], "Tasks"), model)
 	}

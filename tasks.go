@@ -481,7 +481,7 @@ func (m *tasksModel) sidebarProject(p project, width int) string {
 		pie = string(rune(0xF0A9E + min(7, (percent*8+99)/100-1)))
 	}
 	count := muted.Render(fmt.Sprintf("%d/%d", done, total))
-	name := clip(safeText(p.Name), max(1, width-8-lipWidth(count)))
+	name := clip(agendaPrefix(p.Metadata)+safeText(p.Name), max(1, width-8-lipWidth(count)))
 	gap := max(1, width-4-lipWidth(pie)-1-lipWidth(name)-lipWidth(count))
 	return accent.Render(pie) + " " + name + strings.Repeat(" ", gap) + count
 }
@@ -733,6 +733,19 @@ func (m *tasksModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.load()
 	}
 
+	if msg, ok := msg.(agendaChanged); ok {
+		for i := range m.tasks {
+			msg.apply("tasks", m.tasks[i].ID, &m.tasks[i].Metadata)
+		}
+		for i := range m.projects {
+			msg.apply("projects", m.projects[i].ID, &m.projects[i].Metadata)
+		}
+		if status := msg.status(m); status != "" {
+			m.status = status
+		}
+		return m, nil
+	}
+
 	if key, ok := msg.(tea.KeyMsg); ok {
 		if key.String() == "ctrl+c" {
 			return m, tea.Quit
@@ -846,6 +859,16 @@ func (m *tasksModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "!":
 				if m.right && onTask {
 					return m, m.toggleImportant(current)
+				}
+			case agendaKey:
+				switch {
+				case m.right && onTask:
+					m.status = "Saving…"
+					return m, toggleAgenda(m.api, m, "tasks", current.ID, current.Metadata)
+				case !m.right && m.projectID() != "":
+					p := m.project(m.projectID())
+					m.status = "Saving…"
+					return m, toggleAgenda(m.api, m, "projects", p.ID, p.Metadata)
 				}
 			case "A":
 				if m.right && onTask {
@@ -1037,7 +1060,7 @@ func (m *tasksModel) View() string {
 	if m.modal != nil {
 		content = m.modal.view(rw)
 	}
-	footer := "Enter open · ␣ check · ! important · A area · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · " + exitHint("q")
+	footer := "Enter open · ␣ check · ! important · * agenda · A area · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · " + exitHint("q")
 	if m.notes != nil {
 		footer = "Type notes · Enter new line · Esc save and close"
 	} else if m.detail != "" && m.right {

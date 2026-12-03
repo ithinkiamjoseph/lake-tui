@@ -37,19 +37,21 @@ type homeView struct {
 	name  string
 	open  func(*client) tea.Model
 	shows []string // tables whose records the view opens from a link
+	key   string   // a letter key on the home screen, instead of a number
 }
 
 var homeViews = []homeView{
-	{"Today", func(c *client) tea.Model { return newToday(c) }, nil},
-	{"Tasks", func(c *client) tea.Model { return newTasks(c) }, []string{"tasks", "projects"}},
-	{"Notes", func(c *client) tea.Model { return newNotes(c) }, []string{"notes"}},
-	{"People", func(c *client) tea.Model { return newPeople(c) }, []string{"people"}},
-	{"Stream", func(c *client) tea.Model { return newStream(c) }, nil},
-	{"Health", func(c *client) tea.Model { return newHealth(c) }, nil},
-	{"Bible", func(c *client) tea.Model { return newBible(c, "") }, nil},
-	{"Ask", func(c *client) tea.Model { return newAsk(c) }, nil},
-	{"Calendar", func(c *client) tea.Model { return newCalendar(c) }, []string{"calendar_events"}},
-	{"Library", func(c *client) tea.Model { return newLibrary(c) }, []string{"library"}},
+	{"Today", func(c *client) tea.Model { return newToday(c) }, nil, ""},
+	{"Agenda", func(c *client) tea.Model { return newAgenda(c) }, nil, "a"},
+	{"Tasks", func(c *client) tea.Model { return newTasks(c) }, []string{"tasks", "projects"}, ""},
+	{"Notes", func(c *client) tea.Model { return newNotes(c) }, []string{"notes"}, ""},
+	{"People", func(c *client) tea.Model { return newPeople(c) }, []string{"people"}, ""},
+	{"Stream", func(c *client) tea.Model { return newStream(c) }, nil, ""},
+	{"Health", func(c *client) tea.Model { return newHealth(c) }, nil, ""},
+	{"Bible", func(c *client) tea.Model { return newBible(c, "") }, nil, ""},
+	{"Ask", func(c *client) tea.Model { return newAsk(c) }, nil, ""},
+	{"Calendar", func(c *client) tea.Model { return newCalendar(c) }, []string{"calendar_events"}, ""},
+	{"Library", func(c *client) tea.Model { return newLibrary(c) }, []string{"library"}, ""},
 }
 
 // recordSlot is the views index of the record view, after the home views.
@@ -61,8 +63,20 @@ type homeStop struct {
 	record *recordModel
 }
 
-// homeKey is a view's number key: 1–9, then 0 for the tenth.
-func homeKey(i int) string { return strconv.Itoa((i + 1) % 10) }
+// homeKey is a view's key: its letter, or its number among the views
+// without one, 1–9 then 0 for the tenth.
+func homeKey(i int) string {
+	if homeViews[i].key != "" {
+		return homeViews[i].key
+	}
+	n := 0
+	for _, v := range homeViews[:i] {
+		if v.key == "" {
+			n++
+		}
+	}
+	return strconv.Itoa((n + 1) % 10)
+}
 
 // backHome replaces a view's quit, after the view has finished saving.
 type backHome struct{ view int }
@@ -175,6 +189,15 @@ func (m *homeModel) loadSummary() tea.Cmd {
 		}
 		today := len((&tasksModel{tasks: tasks}).visibleIn(todayView))
 		lines["Tasks"] = fmt.Sprintf("%d today", today)
+		if items, err := loadAgenda(api); err == nil {
+			open := 0
+			for _, it := range items {
+				if !it.done {
+					open++
+				}
+			}
+			lines["Agenda"] = fmt.Sprintf("%d on the agenda", open)
+		}
 		if n, err := api.count("notes", nil); err == nil {
 			lines["Notes"] = fmt.Sprintf("%d notes", n)
 		}
@@ -355,6 +378,6 @@ func (m *homeModel) View() string {
 	if m.status != "" {
 		lines = append(lines, "  "+muted.Render(clip(safeText(m.status), max(1, m.width-4))))
 	}
-	lines = append(lines, "  "+muted.Render("j/k · Enter or 1–0 open · r refresh · q quit"))
+	lines = append(lines, "  "+muted.Render("j/k · Enter, 1–0 or a open · r refresh · q quit"))
 	return lipgloss.NewStyle().Padding(0, 2).Render(strings.Join(lines, "\n"))
 }

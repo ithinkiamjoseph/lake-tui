@@ -374,6 +374,14 @@ func (m *libraryModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *libraryModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case agendaChanged:
+		for i := range m.items {
+			msg.apply("library", m.items[i].ID, &m.items[i].Metadata)
+		}
+		if status := msg.status(m); status != "" {
+			m.status = status
+		}
+		return m, nil
 	case libraryImageLoaded:
 		if state := m.images[msg.url]; state != nil {
 			state.thumb, state.err = msg.thumb, msg.err
@@ -597,6 +605,11 @@ func (m *libraryModel) key(key tea.KeyMsg) tea.Cmd {
 		if ok {
 			return m.find(it)
 		}
+	case agendaKey:
+		if ok {
+			m.status = "Saving…"
+			return toggleAgenda(m.api, m, "library", it.ID, it.Metadata)
+		}
 	case "s":
 		if ok {
 			next := libraryStatuses[(slices.Index(libraryStatuses, it.Status)+1)%len(libraryStatuses)]
@@ -640,7 +653,7 @@ func (m *libraryModel) detail(it libraryItem, width int) ([]string, int) {
 	if link := it.image(); link != "" {
 		lines = append(m.imageLines(link, width), "")
 	}
-	lines = append(lines, accent.Bold(true).Render(clip(safeText(it.Title), width)))
+	lines = append(lines, agendaPrefix(it.Metadata)+accent.Bold(true).Render(clip(safeText(it.Title), width)))
 	subtitle := []string{k.label}
 	if it.year() > 0 {
 		subtitle = append(subtitle, strconv.Itoa(it.year()))
@@ -771,7 +784,7 @@ func (m *libraryModel) View() string {
 		if i == m.cursor {
 			cursorLine = len(lines)
 		}
-		label := it.statusMark() + " " + safeText(it.Title)
+		label := it.statusMark() + " " + agendaPrefix(it.Metadata) + safeText(it.Title)
 		if it.year() > 0 {
 			label += " " + muted.Render(strconv.Itoa(it.year()))
 		}
@@ -803,7 +816,7 @@ func (m *libraryModel) View() string {
 	if m.modal != nil {
 		content = m.modal.view(cw)
 	}
-	footer := "j/k · Tab mentions · e edit · s status · n notes · f find online · a add · t type · / search · PgDn scroll · " + exitHint("q")
+	footer := "j/k · Tab mentions · e edit · s status · n notes · * agenda · f find online · a add · t type · / search · PgDn scroll · " + exitHint("q")
 	switch {
 	case m.searching:
 		footer = "Type to filter · Enter keep · Esc clear"

@@ -24,12 +24,13 @@ var importantMark = lipgloss.NewStyle().Foreground(lipgloss.Color("#E5484D")).Bo
 // Priority 1 is important, as the tasks web app sorts and labels it (P1).
 func (t task) important() bool { return t.Priority == 1 }
 
-// titlePrefix is the red ! for important tasks.
+// titlePrefix is the red ! for important tasks, then the agenda mark.
 func (t task) titlePrefix() string {
+	prefix := agendaPrefix(t.Metadata)
 	if t.important() {
-		return importantMark + " "
+		prefix = importantMark + " " + prefix
 	}
-	return ""
+	return prefix
 }
 
 func (t task) remindAt() (time.Time, bool) {
@@ -255,6 +256,9 @@ func (m *tasksModel) detailKey(name string) (bool, tea.Cmd) {
 		return true, m.field("remind", "Reminder · "+safeText(t.Title), "Remind", value, "fri 9am · tomorrow 2pm · 8:30am · +2h · empty clears · pushes to your phone")
 	case "!":
 		return true, m.toggleImportant(t)
+	case agendaKey:
+		m.status = "Saving…"
+		return true, toggleAgenda(m.api, m, "tasks", t.ID, t.Metadata)
 	case "A":
 		m.editAreas(t)
 		return true, nil
@@ -386,6 +390,11 @@ func (m *tasksModel) detailLines(t task, width int) []string {
 		important = importantMark + " yes"
 	}
 	field("Important", important)
+	agenda := ""
+	if onAgenda(t.Metadata) {
+		agenda = agendaMark + " yes"
+	}
+	field("Agenda", agenda)
 
 	lines = append(lines, "", muted.Render("NOTES"))
 	notes := strings.TrimRight(metadataValue[string](t.Metadata, "notes"), "\n")

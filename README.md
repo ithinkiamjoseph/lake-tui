@@ -1,8 +1,14 @@
 # Lake
 
-Run `lake` on its own for the home screen: Today, Tasks, Notes, People, Stream, Health, Bible, Ask, Calendar and Library in one app. Press `1`–`9`, `0` for Library, or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
+Run `lake` on its own for the home screen: Today, Agenda, Tasks, Notes, People, Stream, Health, Bible, Ask, Calendar and Library in one app. Press `1`–`9`, `0` for Library, `a` for Agenda, or `Enter` to open a view. A view's quit key (`q`, or `Ctrl+Q` in Notes and Bible) saves and returns home. Views stay open while you're away, so a note or study picks up where you left it. Press `q` on the home screen to quit.
 
-Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask`, `lake calendar`, `lake library` or `lake today`.
+Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask`, `lake calendar`, `lake library`, `lake today` or `lake agenda`.
+
+## On the Agenda
+
+Some things matter more than the rest of what's due today. Press `*` on anything to put it on the agenda: a task (in Tasks, its detail screen or Today), a project (with it selected in the Tasks sidebar), a note (`*` in the notes list, `Alt+A` in the editor), a person, an event or a library item. It gets a ◆ before its title, and `*` again takes it off.
+
+Run `lake agenda` (or `a` on the home screen) to see everything on the agenda in one list, in the order you added it, with finished tasks checked off at the bottom. The right side previews the selected record. `Enter` opens it in its own view, and `q` comes back; `*` takes it off the agenda; `PgUp` / `PgDn` scrolls the preview; `r` reloads. The mark is the time it was added, kept in the record's `metadata.agenda`.
 
 ## Links
 
@@ -10,7 +16,7 @@ People and Library list what links to the selected person or item. Press `Tab` t
 
 ## Notes
 
-In the editor, `Alt+T` types the current time as inline code, such as `11:50 AM`.
+In the editor, `Alt+T` types the current time as inline code, such as `11:50 AM`, and `Alt+A` puts the note on the agenda.
 
 ## Today
 
@@ -22,6 +28,7 @@ Run `lake today` (or `1` on the home screen) to see the day in one place: that d
 | `c` | Capture text. `Enter` sends it to Concierge; `Alt+Enter` adds a line; `Esc` closes the box. |
 | `j` / `k` | Move through tasks and captures |
 | `Space` | Check off the selected task |
+| `*` | Put the selected task on the agenda, or take it off |
 | `h` / `l`, `t` | Previous or next day, back to today |
 | `r` | Reload |
 
@@ -34,10 +41,11 @@ Run `lake tasks` (or `2` on the home screen) for Things-style views and projects
 | `Enter` | Open the task's detail screen |
 | `Space` | Check off or reopen the task |
 | `!` | Mark or unmark the task important (priority 1, a red `!` before its title) |
+| `*` | Put the task on the agenda, or take it off (a ◆ before its title). In the sidebar, the selected project. |
 | `A` | Change its areas: personal, homelife, perimeter, any mix, or none |
 | `d`, `e`, `m` | Due date, notes, move to a project or heading |
 
-The detail screen shows the task's place, areas, when, due date, reminder, importance, notes and comments. Edit them with `t` title, `s` when, `d` due, `r` reminder, `!` important, `A` areas, `e` notes and `c` add a comment. Notes are typed right in the detail pane: `Enter` starts a new line and `Esc` saves and closes. `j` / `k` steps to the next task, `PgUp` / `PgDn` scrolls, and `Esc` returns to the list.
+The detail screen shows the task's place, areas, when, due date, reminder, importance, notes and comments. Edit them with `t` title, `s` when, `d` due, `r` reminder, `!` important, `*` agenda, `A` areas, `e` notes and `c` add a comment. Notes are typed right in the detail pane: `Enter` starts a new line and `Esc` saves and closes. `j` / `k` steps to the next task, `PgUp` / `PgDn` scrolls, and `Esc` returns to the list.
 
 Reminders take `fri 9am`, `tomorrow 2pm`, `8:30am`, `12-24 8am` or `+2h`; a date alone means 9am. They are saved as `metadata.remind_at`, and the `send-reminders` function pushes them to your phone when they come due. A task with a reminder still to come shows ◷ and its time in the list.
 
@@ -137,6 +145,7 @@ Run `lake people` to browse everyone in Lake's `core.people` table, grouped into
 | `Tab` | Move into the person's links; `Enter` opens one (see [Links](#links)) |
 | `e`, `Enter` | Edit name, relationship, birthday, email, phone, address, aliases and role. `Tab` moves between fields; `←` / `→` changes the role. |
 | `n` | Edit the person's notes in `$EDITOR` |
+| `*` | Put the person on the agenda, or take them off |
 | `a` | Add a person. New people are private. |
 | `/` | Search by name, relationship, alias or email |
 | `r` | Reload from Supabase |
@@ -172,6 +181,7 @@ Run `lake calendar` (or `9` on the home screen) for the events in `core.calendar
 | `e` | Edit the selected event |
 | `n` | Edit the event's notes in `$EDITOR` |
 | `x` | Delete the selected event |
+| `*` | Put the selected event on the agenda, or take it off |
 
 In the event form, leave **Start** empty for an all-day event; **End** is then the last day, such as `fri`. For a timed event, **End** is a time (`3pm`) or a length (`+90m`), and defaults to an hour. **With** takes people's names, first names or aliases, separated by commas, and saves them as attendee links. Those events then appear under the person's links in `lake people`. New events are visible to parents, like the ones Muse adds; change **Visible to** with `←` / `→`.
 
@@ -195,6 +205,7 @@ The right pane shows the selected item's picture, details, your notes, and every
 | `s` | Step the status: want to, reading / playing / watching, done, dropped |
 | `n` | Edit your notes in `$EDITOR` |
 | `f` | Find details online |
+| `*` | Put the item on the agenda, or take it off |
 | `a` | Add an item. New items are private and start as "want to". |
 | `t` | Show one type at a time: books, games, movies, TV, then all |
 | `/` | Search by title, creator or alias |

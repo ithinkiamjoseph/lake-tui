@@ -257,6 +257,14 @@ func (m *todayModel) send() tea.Cmd {
 
 func (m *todayModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case agendaChanged:
+		for i := range m.tasks {
+			msg.apply("tasks", m.tasks[i].ID, &m.tasks[i].Metadata)
+		}
+		if status := msg.status(m); status != "" {
+			m.status = status
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(max(10, m.width-6))
@@ -406,6 +414,12 @@ func (m *todayModel) key(msg tea.KeyMsg) tea.Cmd {
 	case "r":
 		m.busy, m.status = true, "Refreshing…"
 		return m.load()
+	case agendaKey:
+		if m.cursor < len(rows) && rows[m.cursor].task != nil {
+			t := rows[m.cursor].task
+			m.status = "Saving…"
+			return toggleAgenda(m.api, m, "tasks", t.ID, t.Metadata)
+		}
 	case " ", "x":
 		if m.cursor >= len(rows) || rows[m.cursor].task == nil {
 			return nil
@@ -626,7 +640,7 @@ func (m *todayModel) View() string {
 	pane := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(border).Padding(0, 1).Width(m.width - 2).
 		Render(strings.Join(append(body, box...), "\n"))
 
-	footer := "c capture · n daily note · j/k move · ␣ check task · h/l day · t today · r refresh · " + exitHint("q")
+	footer := "c capture · n daily note · j/k move · ␣ check task · * agenda · h/l day · t today · r refresh · " + exitHint("q")
 	if m.capturing {
 		footer = "Enter send to Concierge · Alt+Enter new line · Esc close"
 	}

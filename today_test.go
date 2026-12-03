@@ -160,7 +160,7 @@ func TestTodayDailyNoteOpensNotes(t *testing.T) {
 	c, _ := homeClient(t)
 	m := newHome(c)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	notesAt := 2
+	notesAt := homeIndex("Notes")
 	// The link arrives before Notes has ever been opened: Notes opens, loads, then shows that date.
 	date := dateOf(time.Now()).AddDate(0, 0, -3).Format(time.DateOnly)
 	_, cmd := m.Update(openDailyNote{date})
