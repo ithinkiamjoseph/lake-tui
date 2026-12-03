@@ -17,8 +17,16 @@ import (
 // return home where they would have quit, and their footers say so.
 var launched bool
 
-// exitHint labels a view's quit key: "q quit" on its own, "q home" in the app.
+// exitWord, when set, is where a view's quit key goes: "back" after
+// following a link, "home" or "quit". The app sets it as it draws a view.
+var exitWord string
+
+// exitHint labels a view's quit key: "q quit" on its own, "q home" in the
+// app, "q back" after following a link.
 func exitHint(key string) string {
+	if exitWord != "" {
+		return key + " " + exitWord
+	}
 	if launched {
 		return key + " home"
 	}
@@ -26,21 +34,31 @@ func exitHint(key string) string {
 }
 
 type homeView struct {
-	name string
-	open func(*client) tea.Model
+	name  string
+	open  func(*client) tea.Model
+	shows []string // tables whose records the view opens from a link
 }
 
 var homeViews = []homeView{
-	{"Today", func(c *client) tea.Model { return newToday(c) }},
-	{"Tasks", func(c *client) tea.Model { return newTasks(c) }},
-	{"Notes", func(c *client) tea.Model { return newNotes(c) }},
-	{"People", func(c *client) tea.Model { return newPeople(c) }},
-	{"Stream", func(c *client) tea.Model { return newStream(c) }},
-	{"Health", func(c *client) tea.Model { return newHealth(c) }},
-	{"Bible", func(c *client) tea.Model { return newBible(c, "") }},
-	{"Ask", func(c *client) tea.Model { return newAsk(c) }},
-	{"Calendar", func(c *client) tea.Model { return newCalendar(c) }},
-	{"Library", func(c *client) tea.Model { return newLibrary(c) }},
+	{"Today", func(c *client) tea.Model { return newToday(c) }, nil},
+	{"Tasks", func(c *client) tea.Model { return newTasks(c) }, []string{"tasks", "projects"}},
+	{"Notes", func(c *client) tea.Model { return newNotes(c) }, []string{"notes"}},
+	{"People", func(c *client) tea.Model { return newPeople(c) }, []string{"people"}},
+	{"Stream", func(c *client) tea.Model { return newStream(c) }, nil},
+	{"Health", func(c *client) tea.Model { return newHealth(c) }, nil},
+	{"Bible", func(c *client) tea.Model { return newBible(c, "") }, nil},
+	{"Ask", func(c *client) tea.Model { return newAsk(c) }, nil},
+	{"Calendar", func(c *client) tea.Model { return newCalendar(c) }, []string{"calendar_events"}},
+	{"Library", func(c *client) tea.Model { return newLibrary(c) }, []string{"library"}},
+}
+
+// recordSlot is the views index of the record view, after the home views.
+var recordSlot = len(homeViews)
+
+// homeStop is a place to go back to: a view, and the record shown if it's the record view.
+type homeStop struct {
+	view   int
+	record *recordModel
 }
 
 // homeKey is a view's number key: 1–9, then 0 for the tenth.
@@ -61,18 +79,67 @@ type homeModel struct {
 	api           *client
 	width, height int
 	cursor        int
-	active        int // index into homeViews, or -1 on the home screen
-	views         []tea.Model
+	active        int         // index into homeViews, or -1 on the home screen
+	views         []tea.Model // the home views, then the record view
 	summary       map[string]string
 	status        string
+	back          []homeStop // where q goes after following links
+	alone         bool       // one view run on its own, as lake people: q there quits
+	handoff       bool       // the last link opened a view and stacked the one it came from
 }
 
 func newHome(c *client) *homeModel {
 	launched = true
-	return &homeModel{api: c, active: -1, views: make([]tea.Model, len(homeViews)), summary: map[string]string{}}
+	return &homeModel{api: c, active: -1, views: make([]tea.Model, len(homeViews)+1), summary: map[string]string{}}
 }
 
-func (m *homeModel) Init() tea.Cmd { return m.loadSummary() }
+// newSingle runs one view on its own, as lake people does, so links from it
+// still open in their views. Quitting that view quits Lake.
+func newSingle(c *client, name string, view tea.Model) *homeModel {
+	m := &homeModel{api: c, views: make([]tea.Model, len(homeViews)+1), summary: map[string]string{}, alone: true}
+	m.active = slices.IndexFunc(homeViews, func(v homeView) bool { return v.name == name })
+	m.views[m.active] = view
+	return m
+}
+
+func (m *homeModel) Init() tea.Cmd {
+	if m.alone {
+		return toHome(m.active, m.views[m.active].Init())
+	}
+	return m.loadSummary()
+}
+
+// follow opens a linked record: in its table's view, or in the record view.
+func (m *homeModel) follow(l openLink) tea.Cmd {
+	target := -1
+	if !l.plain {
+		target = slices.IndexFunc(homeViews, func(v homeView) bool { return slices.Contains(v.shows, l.table) })
+	}
+	handoff := m.handoff
+	m.handoff = false
+	if target < 0 {
+		// A view that was just opened for this link and couldn't find the
+		// record hands it on: replace that view rather than stack it.
+		if !l.plain || !handoff {
+			m.back = append(m.back, homeStop{m.active, m.record()})
+		}
+		record := newRecord(m.api, l.table, l.id)
+		m.views[recordSlot], m.active = record, recordSlot
+		size := m.update(recordSlot, tea.WindowSizeMsg{Width: m.width, Height: m.height})
+		return tea.Batch(toHome(recordSlot, record.Init()), size)
+	}
+	if target != m.active {
+		m.back = append(m.back, homeStop{m.active, m.record()})
+		m.handoff = true
+	}
+	open := m.open(target)
+	return tea.Batch(open, m.update(target, showRecord{l.table, l.id}))
+}
+
+func (m *homeModel) record() *recordModel {
+	r, _ := m.views[recordSlot].(*recordModel)
+	return r
+}
 
 // count asks PostgREST for a row total without fetching the rows, skipping soft-deleted rows.
 func (c *client) count(table string, filters url.Values) (int, error) {
@@ -159,7 +226,10 @@ func (m *homeModel) update(view int, msg tea.Msg) tea.Cmd {
 }
 
 func (m *homeModel) open(view int) tea.Cmd {
-	m.active, m.cursor = view, view
+	m.active = view
+	if view < len(homeViews) {
+		m.cursor = view
+	}
 	if m.views[view] == nil {
 		m.views[view] = homeViews[view].open(m.api)
 		size := m.update(view, tea.WindowSizeMsg{Width: m.width, Height: m.height})
@@ -184,12 +254,36 @@ func (m *homeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		notes := slices.IndexFunc(homeViews, func(v homeView) bool { return v.name == "Notes" })
 		open := m.open(notes)
 		return m, tea.Batch(open, m.update(notes, msg))
+	case openLink:
+		return m, m.follow(msg)
 	case backHome:
-		if msg.view == m.active {
-			m.active = -1
-			return m, m.loadSummary()
+		if msg.view != m.active {
+			return m, nil
 		}
-		return m, nil
+		if n := len(m.back); n > 0 {
+			stop := m.back[n-1]
+			m.back = m.back[:n-1]
+			m.active = stop.view
+			if stop.view == recordSlot {
+				m.views[recordSlot] = stop.record
+				if !stop.record.loaded {
+					return m, toHome(recordSlot, stop.record.Init())
+				}
+			}
+			if stop.view >= 0 && stop.view < len(homeViews) {
+				if r, ok := m.views[stop.view].(reloader); ok {
+					return m, toHome(stop.view, r.load()) // it may have changed meanwhile
+				}
+			}
+			if stop.view >= 0 {
+				return m, nil
+			}
+		}
+		if m.alone {
+			return m, tea.Quit
+		}
+		m.active = -1
+		return m, m.loadSummary()
 	case tea.KeyMsg:
 		if m.active >= 0 {
 			return m, m.update(m.active, msg)
@@ -215,12 +309,14 @@ func (m *homeModel) key(key tea.KeyMsg) tea.Cmd {
 	case "up", "down", "j", "k":
 		m.cursor = moveCursor(m.cursor, direction(name), len(homeViews))
 	case "enter", "l", "right":
+		m.back = nil
 		return m.open(m.cursor)
 	case "r":
 		return m.loadSummary()
 	default:
 		for i := range homeViews {
 			if homeKey(i) == name {
+				m.back = nil
 				return m.open(i)
 			}
 		}
@@ -230,6 +326,15 @@ func (m *homeModel) key(key tea.KeyMsg) tea.Cmd {
 
 func (m *homeModel) View() string {
 	if m.active >= 0 {
+		switch {
+		case len(m.back) > 0:
+			exitWord = "back"
+		case m.alone:
+			exitWord = "quit"
+		default:
+			exitWord = "home"
+		}
+		defer func() { exitWord = "" }()
 		return m.views[m.active].View()
 	}
 	lines := []string{"", "  " + accent.Bold(true).Render("LAKE"), "  " + muted.Render(time.Now().Format("Monday, January 2")), ""}

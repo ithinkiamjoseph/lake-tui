@@ -301,27 +301,8 @@ func getCommand(c *client, args []string, out io.Writer) error {
 		if table, err = resolveTable(value); err != nil {
 			return err
 		}
-	} else {
-		var found []struct {
-			SourceTable string `json:"source_table"`
-		}
-		if _, err := c.rest(http.MethodGet, "v_search_index", url.Values{"id": {"eq." + id}, "select": {"source_table"}, "limit": {"1"}}, "", nil, &found); err != nil {
-			return err
-		}
-		if len(found) == 0 {
-			return fmt.Errorf("no record %s in search; add --type if you know its kind", id)
-		}
-		table = found[0].SourceTable
 	}
-	var rows []map[string]any
-	if _, err := c.rest(http.MethodGet, table, url.Values{"id": {"eq." + id}, "select": {"*"}}, "", nil, &rows); err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return fmt.Errorf("no %s record %s", tableLabel(table), id)
-	}
-	record := rows[0]
-	links, err := recordLinks(c, id)
+	table, record, links, err := fetchRecord(c, table, id)
 	if err != nil {
 		return err
 	}
@@ -333,6 +314,31 @@ func getCommand(c *client, args []string, out io.Writer) error {
 	}
 	printRecord(out, table, record, links)
 	return nil
+}
+
+// fetchRecord reads one record and its links. An empty table is looked up in search.
+func fetchRecord(c *client, table, id string) (string, map[string]any, []recordLink, error) {
+	if table == "" {
+		var found []struct {
+			SourceTable string `json:"source_table"`
+		}
+		if _, err := c.rest(http.MethodGet, "v_search_index", url.Values{"id": {"eq." + id}, "select": {"source_table"}, "limit": {"1"}}, "", nil, &found); err != nil {
+			return "", nil, nil, err
+		}
+		if len(found) == 0 {
+			return "", nil, nil, fmt.Errorf("no record %s in search; add --type if you know its kind", id)
+		}
+		table = found[0].SourceTable
+	}
+	var rows []map[string]any
+	if _, err := c.rest(http.MethodGet, table, url.Values{"id": {"eq." + id}, "select": {"*"}}, "", nil, &rows); err != nil {
+		return table, nil, nil, err
+	}
+	if len(rows) == 0 {
+		return table, nil, nil, fmt.Errorf("no %s record %s", tableLabel(table), id)
+	}
+	links, err := recordLinks(c, id)
+	return table, rows[0], links, err
 }
 
 func recordLinks(c *client, id string) ([]recordLink, error) {

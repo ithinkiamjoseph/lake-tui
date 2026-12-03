@@ -198,6 +198,11 @@ func TestLibraryFindsDetailsOnline(t *testing.T) {
 			t.Errorf("metadata patch missing %s: %s", s, w[1])
 		}
 	}
+	// The saved description isn't shown, so the mentions stay in view.
+	m.items[0].Metadata = metadataWith(m.items[0].Metadata, "description", "Elf is a 2003 American Christmas comedy film.")
+	if view := m.View(); strings.Contains(view, "ABOUT") || strings.Contains(view, "Christmas comedy") {
+		t.Errorf("description shown:\n%s", view)
+	}
 	if m.found != nil || !strings.Contains(m.status, "Details from Wikipedia saved to Elf") {
 		t.Errorf("after save: found %v, status %q", m.found, m.status)
 	}

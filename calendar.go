@@ -251,6 +251,7 @@ type calendarModel struct {
 	modal     *form
 	editing   *event
 	weather   *weatherLoaded
+	pending   *showRecord // an event to select once the calendar loads
 }
 
 func newCalendar(c *client) *calendarModel {
@@ -325,6 +326,19 @@ func (m *calendarModel) attendeesOf(id string) (names []string, links []attendee
 		}
 	}
 	return names, links
+}
+
+// show selects an event on its first day, as a link opens it.
+func (m *calendarModel) show(r showRecord) tea.Cmd {
+	i := slices.IndexFunc(m.events, func(e event) bool { return e.ID == r.id })
+	if i < 0 {
+		return r.missing()
+	}
+	before := m.day
+	first, _ := m.events[i].span()
+	m.moveDay(first)
+	m.cursor = max(0, slices.IndexFunc(m.dayEvents(m.day), func(e event) bool { return e.ID == r.id }))
+	return m.followWeather(before, nil)
 }
 
 func (m *calendarModel) moveDay(day time.Time) {
@@ -470,7 +484,17 @@ func (m *calendarModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.events, m.attendees, m.people = msg.events, msg.attendees, msg.people
 		m.cursor = moveCursor(m.cursor, 0, len(m.dayEvents(m.day)))
 		m.status = resultStatus(msg.err, "")
+		if pending := m.pending; pending != nil {
+			m.pending = nil
+			return m, m.show(*pending)
+		}
 		return m, nil
+	case showRecord:
+		if m.events == nil {
+			m.pending = &msg
+			return m, nil
+		}
+		return m, m.show(msg)
 	case eventChanged:
 		m.busy = false
 		m.status = resultStatus(msg.err, msg.action)

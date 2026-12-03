@@ -149,6 +149,8 @@ type libraryModel struct {
 	foundFor  string
 	pick      int
 	images    map[string]*libraryImage // by link
+	focus     linkFocus
+	pending   *showRecord // an item to select once the library loads
 }
 
 func newLibrary(c *client) *libraryModel {
@@ -393,7 +395,17 @@ func (m *libraryModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = ""
 		}
 		m.cursor = moveCursor(m.cursor, 0, len(m.visible()))
+		if pending := m.pending; pending != nil {
+			m.pending = nil
+			return m, m.show(*pending)
+		}
 		return m, nil
+	case showRecord:
+		if m.items == nil {
+			m.pending = &msg
+			return m, nil
+		}
+		return m, m.show(msg)
 	case libraryChanged:
 		m.busy = false
 		m.status = resultStatus(msg.err, msg.action)
@@ -467,6 +479,19 @@ func (m *libraryModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// show selects an item, clearing the search and type filter so it's in the list.
+func (m *libraryModel) show(r showRecord) tea.Cmd {
+	m.search.Reset()
+	m.searching, m.filter, m.found = false, -1, nil
+	m.search.Blur()
+	i := slices.IndexFunc(m.visible(), func(it libraryItem) bool { return it.ID == r.id })
+	if i < 0 {
+		return r.missing() // a video, article or podcast, which Library leaves out
+	}
+	m.cursor, m.scroll, m.focus, m.right = i, 0, linkFocus{}, false
+	return nil
+}
+
 func (m *libraryModel) key(key tea.KeyMsg) tea.Cmd {
 	name := key.String()
 	if name == "ctrl+c" {
@@ -514,11 +539,24 @@ func (m *libraryModel) key(key tea.KeyMsg) tea.Cmd {
 		m.cursor, m.scroll = moveCursor(0, 0, len(m.visible())), 0
 		return cmd
 	}
+	if it, ok := m.selected(); ok {
+		if handled, cmd := m.focus.key(name, m.links[it.ID]); handled {
+			m.right = m.focus.on
+			return cmd
+		}
+	}
 	switch name {
 	case "q":
 		return tea.Quit
 	case "up", "down", "j", "k":
 		m.cursor, m.scroll = moveCursor(m.cursor, direction(name), len(m.visible())), 0
+		m.focus.index = 0
+		return nil
+	case "tab":
+		if it, ok := m.selected(); ok {
+			m.focus.toggle(m.links[it.ID])
+			m.right = m.focus.on
+		}
 		return nil
 	case "pgdown", "ctrl+d":
 		m.scroll += max(1, m.height/2)
@@ -595,7 +633,8 @@ func libraryField(label, value string, width int) string {
 	return clip(area.Render(fmt.Sprintf("%-12s", label))+text, width)
 }
 
-func (m *libraryModel) detail(it libraryItem, width int) []string {
+// detail is the item's pane, and the line of the selected link (-1 for none).
+func (m *libraryModel) detail(it libraryItem, width int) ([]string, int) {
 	k := it.kind()
 	var lines []string
 	if link := it.image(); link != "" {
@@ -635,16 +674,6 @@ func (m *libraryModel) detail(it libraryItem, width int) []string {
 	}
 	field("Added", added)
 
-	about := metadataValue[string](it.Metadata, "description")
-	if about != "" {
-		heading := "ABOUT"
-		if source := metadataValue[map[string]string](it.Metadata, "lookup")["source"]; source != "" {
-			heading += " · from " + source
-		}
-		lines = append(lines, "", muted.Render(heading))
-		lines = append(lines, wrapText(about, width)...)
-	}
-
 	lines = append(lines, "", muted.Render("NOTES"))
 	if strings.TrimSpace(it.Summary) == "" {
 		lines = append(lines, muted.Render("No notes · press n to write some"))
@@ -658,14 +687,17 @@ func (m *libraryModel) detail(it libraryItem, width int) []string {
 			}
 		}
 	}
-	mentions := linkList("MENTIONS", m.links[it.ID], width)
+	mentions, at := linkList("MENTIONS", m.links[it.ID], width, m.focus.selected())
+	if at >= 0 {
+		at += len(lines)
+	}
 	if len(mentions) == 0 {
 		mentions = []string{"", muted.Render("MENTIONS · 0"), muted.Render("Nothing mentions this yet")}
 	}
-	if about == "" {
+	if len(metadataValue[map[string]string](it.Metadata, "lookup")) == 0 {
 		mentions = append(mentions, "", muted.Render("f finds details online"))
 	}
-	return append(lines, mentions...)
+	return append(lines, mentions...), at
 }
 
 // foundView previews a match before it's saved.
@@ -757,7 +789,9 @@ func (m *libraryModel) View() string {
 		if m.found != nil && it.ID == m.foundFor {
 			right = m.foundView(it, cw)
 		} else {
-			right = m.detail(it, cw)
+			var at int
+			right, at = m.detail(it, cw)
+			m.scroll = scrollFor(at, m.scroll, rows)
 		}
 	}
 	m.scroll = min(m.scroll, max(0, len(right)-rows-1))
@@ -769,12 +803,14 @@ func (m *libraryModel) View() string {
 	if m.modal != nil {
 		content = m.modal.view(cw)
 	}
-	footer := "j/k · e edit · s status · n notes · f find online · a add · t type · / search · PgDn scroll · " + exitHint("q")
+	footer := "j/k · Tab mentions · e edit · s status · n notes · f find online · a add · t type · / search · PgDn scroll · " + exitHint("q")
 	switch {
 	case m.searching:
 		footer = "Type to filter · Enter keep · Esc clear"
 	case m.found != nil:
 		footer = "Enter save these details · Tab next match · Esc cancel"
+	case m.focus.on:
+		footer = "j/k mention · Enter open · Esc back to library · " + exitHint("q")
 	}
 	return m.draw(strings.Join(left, "\n"), content, footer)
 }

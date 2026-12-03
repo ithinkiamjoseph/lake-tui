@@ -79,6 +79,7 @@ type personLink struct {
 	Direction  string    `json:"direction"`
 	Relation   string    `json:"relation"`
 	OtherTable string    `json:"other_table"`
+	OtherID    string    `json:"other_id"`
 	OtherTitle string    `json:"other_title"`
 	CreatedAt  time.Time `json:"created_at"`
 }
@@ -95,7 +96,7 @@ func (c *client) personLinks() (map[string][]personLink, error) { return c.itemL
 func (c *client) itemLinks(table string) (map[string][]personLink, error) {
 	filters := url.Values{"item_table": {"eq." + table}}
 	links, err := listRowsWithSoftDelete[personLink](c, "v_item_links",
-		"item_id,direction,relation,other_table,other_title,created_at", "created_at.desc,link_id.asc", filters, false)
+		"item_id,direction,relation,other_table,other_id,other_title,created_at", "created_at.desc,link_id.asc", filters, false)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +136,8 @@ type peopleModel struct {
 	searching bool
 	modal     *form
 	editing   *person // nil while adding someone new
+	focus     linkFocus
+	pending   *showRecord // a person to select once people load
 }
 
 func newPeople(c *client) *peopleModel {
@@ -305,7 +308,17 @@ func (m *peopleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.status == "Loading people…" || m.status == "Refreshing…" {
 			m.status = ""
 		}
+		if pending := m.pending; pending != nil && m.people != nil {
+			m.pending = nil
+			return m, m.show(*pending)
+		}
 		return m, nil
+	case showRecord:
+		if m.people == nil {
+			m.pending = &msg
+			return m, nil
+		}
+		return m, m.show(msg)
 	case personChanged:
 		m.busy = false
 		m.status = resultStatus(msg.err, msg.action)
@@ -360,6 +373,19 @@ func (m *peopleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// show selects a person, clearing the search so they're in the list.
+func (m *peopleModel) show(r showRecord) tea.Cmd {
+	m.search.Reset()
+	m.searching = false
+	m.search.Blur()
+	i := slices.IndexFunc(m.visible(), func(p person) bool { return p.ID == r.id })
+	if i < 0 {
+		return r.missing()
+	}
+	m.cursor, m.focus, m.right = i, linkFocus{}, false
+	return nil
+}
+
 type peopleReloaded struct {
 	peopleLoaded
 	changed personChanged
@@ -396,11 +422,21 @@ func (m *peopleModel) key(key tea.KeyMsg) tea.Cmd {
 		m.cursor = moveCursor(0, 0, len(m.visible()))
 		return cmd
 	}
+	p, ok := m.selected()
+	if handled, cmd := m.focus.key(name, m.links[p.ID]); handled {
+		m.right = m.focus.on
+		return cmd
+	}
 	switch name {
 	case "q":
 		return tea.Quit
 	case "up", "down", "j", "k":
 		m.cursor = moveCursor(m.cursor, direction(name), len(m.visible()))
+		m.focus.index = 0
+		return nil
+	case "tab":
+		m.focus.toggle(m.links[p.ID])
+		m.right = m.focus.on
 		return nil
 	case "/":
 		m.searching = true
@@ -409,7 +445,6 @@ func (m *peopleModel) key(key tea.KeyMsg) tea.Cmd {
 	if m.busy {
 		return nil
 	}
-	p, ok := m.selected()
 	switch name {
 	case "r":
 		m.busy, m.status = true, "Refreshing…"
@@ -428,7 +463,8 @@ func (m *peopleModel) key(key tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (m *peopleModel) detail(p person, width int) []string {
+// detail is the person's pane, and the line of the selected link (-1 for none).
+func (m *peopleModel) detail(p person, width int) ([]string, int) {
 	lines := []string{accent.Bold(true).Render(clip(safeText(p.Name), width))}
 	subtitle := p.Role
 	if p.Relationship != "" {
@@ -463,7 +499,11 @@ func (m *peopleModel) detail(p person, width int) []string {
 		field(key, strings.Trim(string(p.ContactInfo[key]), `"`))
 	}
 	field("Visibility", p.Visibility)
-	lines = append(lines, m.linkLines(p, width)...)
+	links, at := linkList("LINKS", m.links[p.ID], width, m.focus.selected())
+	if at >= 0 {
+		at += len(lines)
+	}
+	lines = append(lines, links...)
 	lines = append(lines, "", muted.Render("NOTES"))
 	if strings.TrimSpace(p.Notes) == "" {
 		lines = append(lines, muted.Render("No notes · press n to write some"))
@@ -479,7 +519,7 @@ func (m *peopleModel) detail(p person, width int) []string {
 			code = !code
 		}
 	}
-	return lines
+	return lines, at
 }
 
 func (m *peopleModel) View() string {
@@ -520,7 +560,9 @@ func (m *peopleModel) View() string {
 	cw := rw - 2
 	var right []string
 	if p, ok := m.selected(); ok {
-		right = m.detail(p, cw)
+		var at int
+		right, at = m.detail(p, cw)
+		right = right[scrollFor(at, 0, rows):]
 	}
 	if len(right) > rows+1 {
 		right = right[:rows+1]
@@ -529,47 +571,12 @@ func (m *peopleModel) View() string {
 	if m.modal != nil {
 		content = m.modal.view(cw)
 	}
-	footer := "j/k · e edit · n notes · a add · / search · r refresh · " + exitHint("q")
-	if m.searching {
+	footer := "j/k · Tab links · e edit · n notes · a add · / search · r refresh · " + exitHint("q")
+	switch {
+	case m.searching:
 		footer = "Type to filter · Enter keep · Esc clear"
+	case m.focus.on:
+		footer = "j/k link · Enter open · Esc back to people · " + exitHint("q")
 	}
 	return m.draw(strings.Join(left, "\n"), content, footer)
-}
-
-// linkLines lists what mentions or is linked to a person, newest first.
-func (m *peopleModel) linkLines(p person, width int) []string {
-	return linkList("LINKS", m.links[p.ID], width)
-}
-
-// linkList renders links under a heading, newest first, or nothing when there are none.
-func linkList(heading string, links []personLink, width int) []string {
-	if len(links) == 0 {
-		return nil
-	}
-	lines := []string{"", muted.Render(fmt.Sprintf("%s · %d", heading, len(links)))}
-	for _, l := range links {
-		kind := linkKinds[l.OtherTable]
-		if kind == "" {
-			kind = l.OtherTable
-		}
-		title := strings.TrimSpace(l.OtherTitle)
-		if title == "" {
-			title = "Untitled"
-		}
-		var extra []string
-		if l.Relation != "mentions" && l.Relation != "related" {
-			extra = append(extra, l.Relation)
-		}
-		if !l.CreatedAt.IsZero() {
-			extra = append(extra, l.CreatedAt.Local().Format("Jan 2, 2006"))
-		}
-		suffix := ""
-		if len(extra) > 0 {
-			suffix = "  " + muted.Render(strings.Join(extra, " · "))
-		}
-		label := area.Render(fmt.Sprintf("%-8s", kind))
-		room := max(1, width-lipWidth(label)-lipWidth(suffix))
-		lines = append(lines, clip(label+clip(safeText(title), room)+suffix, width))
-	}
-	return lines
 }

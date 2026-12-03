@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -117,6 +118,12 @@ func run(args []string) error {
 		model = newHealth(c)
 	case "bible":
 		model = newBible(c, strings.Join(args[1:], " "))
+	}
+	if command != "home" {
+		// On its own, a view still opens links in the others.
+		names := map[string]string{"today": "Today", "notes": "Notes", "people": "People", "library": "Library", "ask": "Ask",
+			"calendar": "Calendar", "stream": "Stream", "health": "Health", "bible": "Bible"}
+		model = newSingle(c, cmp.Or(names[command], "Tasks"), model)
 	}
 	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 	return err

@@ -4,6 +4,14 @@ Run `lake` on its own for the home screen: Today, Tasks, Notes, People, Stream, 
 
 Each view still runs on its own with `lake tasks`, `lake notes`, `lake people`, `lake stream`, `lake health`, `lake bible`, `lake ask`, `lake calendar`, `lake library` or `lake today`.
 
+## Links
+
+People and Library list what links to the selected person or item. Press `Tab` to move into that list: `j` / `k` steps through the links, only highlighting them, and `Enter` opens one. A note opens in Notes, a task on its detail screen in Tasks, a project in Tasks, an event on its day in Calendar, and a person or library item in its view. Anything else, such as a journal entry, place or record, opens in a record view that shows its fields, its text and its own links, which open the same way. `q` (`Ctrl+Q` in Notes) then goes back to where you were, and `Esc` or `Tab` leaves the list. This works with `lake people` or `lake library` on their own too.
+
+## Notes
+
+In the editor, `Alt+T` types the current time as inline code, such as `11:50 AM`.
+
 ## Today
 
 Run `lake today` (or `1` on the home screen) to see the day in one place: that day's weather, health metrics when any were logged, a link to its daily note, its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
@@ -27,9 +35,9 @@ Run `lake tasks` (or `2` on the home screen) for Things-style views and projects
 | `Space` | Check off or reopen the task |
 | `!` | Mark or unmark the task important (priority 1, a red `!` before its title) |
 | `A` | Change its areas: personal, homelife, perimeter, any mix, or none |
-| `d`, `e`, `m` | Due date, notes in `$EDITOR`, move to a project or heading |
+| `d`, `e`, `m` | Due date, notes, move to a project or heading |
 
-The detail screen shows the task's place, areas, when, due date, reminder, importance, notes and comments. Edit them with `t` title, `s` when, `d` due, `r` reminder, `!` important, `A` areas, `e` notes and `c` add a comment. `j` / `k` steps to the next task, `PgUp` / `PgDn` scrolls, and `Esc` returns to the list.
+The detail screen shows the task's place, areas, when, due date, reminder, importance, notes and comments. Edit them with `t` title, `s` when, `d` due, `r` reminder, `!` important, `A` areas, `e` notes and `c` add a comment. Notes are typed right in the detail pane: `Enter` starts a new line and `Esc` saves and closes. `j` / `k` steps to the next task, `PgUp` / `PgDn` scrolls, and `Esc` returns to the list.
 
 Reminders take `fri 9am`, `tomorrow 2pm`, `8:30am`, `12-24 8am` or `+2h`; a date alone means 9am. They are saved as `metadata.remind_at`, and the `send-reminders` function pushes them to your phone when they come due. A task with a reminder still to come shows ◷ and its time in the list.
 
@@ -126,6 +134,7 @@ Run `lake people` to browse everyone in Lake's `core.people` table, grouped into
 | Key | Action |
 | --- | --- |
 | `j` / `k` | Select a person |
+| `Tab` | Move into the person's links; `Enter` opens one (see [Links](#links)) |
 | `e`, `Enter` | Edit name, relationship, birthday, email, phone, address, aliases and role. `Tab` moves between fields; `←` / `→` changes the role. |
 | `n` | Edit the person's notes in `$EDITOR` |
 | `a` | Add a person. New people are private. |
@@ -176,11 +185,12 @@ Forecasts reach 16 days ahead; days further out show no weather. Lake keeps the 
 
 Run `lake library` (or `0` on the home screen) for the books, video games, movies and TV shows in `core.library`, grouped by type. Other kinds of library items, such as videos, articles and podcasts, are left out. Each title shows its status: ○ want to, ◐ in progress, ● done, × dropped.
 
-The right pane shows the selected item's details, a description, your notes, and every note, task, journal entry or event that mentions it, newest first, like links under a person.
+The right pane shows the selected item's picture, details, your notes, and every note, task, journal entry or event that mentions it, newest first, like links under a person.
 
 | Key | Action |
 | --- | --- |
 | `j` / `k` | Select an item |
+| `Tab` | Move into the item's mentions; `Enter` opens one (see [Links](#links)) |
 | `e`, `Enter` | Edit title, creator, year, link, image and type. `Tab` moves between fields; `←` / `→` changes the type. |
 | `s` | Step the status: want to, reading / playing / watching, done, dropped |
 | `n` | Edit your notes in `$EDITOR` |

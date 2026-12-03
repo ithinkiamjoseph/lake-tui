@@ -173,6 +173,7 @@ type notesModel struct {
 	scroll               int
 	loaded               bool
 	pendingDaily         string
+	pendingNote          string // a note to open once notes load
 }
 
 func newNotes(c *client) *notesModel {
@@ -329,6 +330,27 @@ func (m *notesModel) openDaily(date string) tea.Cmd {
 		n, err := api.dailyNote(date)
 		return dailyLoaded{note: n, err: err}
 	})
+}
+
+// openNote focuses a note by id, as a link opens it.
+func (m *notesModel) openNote(r showRecord) tea.Cmd {
+	if !m.loaded {
+		m.pendingNote = r.id
+		return nil
+	}
+	m.search.Reset()
+	i := slices.IndexFunc(m.notes, func(d *noteDraft) bool { return d.ID == r.id })
+	if i < 0 {
+		return r.missing()
+	}
+	return tea.Batch(m.switchNote(m.notes[i]), m.focusEditor())
+}
+
+// insertTime types the time as inline code at the cursor: `11:50 AM`.
+func (m *notesModel) insertTime() tea.Cmd {
+	before := m.editor.Value()
+	m.editor.InsertString("`" + time.Now().Format("3:04 PM") + "`")
+	return m.edited(before)
 }
 
 func (m *notesModel) revise(buffer string) noteSaveTick {
@@ -607,6 +629,10 @@ func (m *notesModel) key(key tea.KeyMsg) (bool, tea.Cmd) {
 			if m.active != nil {
 				return m.editMarkdownLine(name)
 			}
+		case "alt+t":
+			if m.active != nil {
+				return true, m.insertTime()
+			}
 		}
 		return false, nil
 	}
@@ -688,6 +714,10 @@ func (m *notesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if daily != nil {
 			m.show(daily)
 		}
+		if pending := m.pendingNote; pending != "" && m.loaded {
+			m.pendingNote, m.pendingDaily = "", ""
+			return m, m.openNote(showRecord{"notes", pending})
+		}
 		if pending := m.pendingDaily; pending != "" && m.loaded {
 			m.pendingDaily = ""
 			return m, m.openDaily(pending)
@@ -699,6 +729,8 @@ func (m *notesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.selectFiltered()
 	case openDailyNote:
 		return m, m.openDaily(msg.date)
+	case showRecord:
+		return m, m.openNote(msg)
 	case dailyLoaded:
 		m.busy = false
 		m.status = resultStatus(msg.err, "")
@@ -919,7 +951,7 @@ func (m *notesModel) View() string {
 		}
 		canvas = lipgloss.JoinHorizontal(lipgloss.Top, pane(strings.Join(left, "\n"), lw, !m.right), canvas)
 	}
-	footer := "Esc Notes list  ^T Today  ^N New  ^P Pin  ^X Task  ^B Sidebar  ^S Save  ^F File  ^E Nvim  " + exitHint("^Q")
+	footer := "Esc Notes list  ^T Today  ^N New  ^P Pin  ^X Task  Alt+T Time  ^B Sidebar  ^S Save  ^F File  ^E Nvim  " + exitHint("^Q")
 	if !m.right {
 		footer = "j/k Select  Enter Edit  / Search  p Pin  d Delete  ^N New  ^T Today  ^B Hide list  " + exitHint("^Q")
 	}

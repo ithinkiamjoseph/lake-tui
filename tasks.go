@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -131,12 +132,6 @@ type taskChanged struct {
 	side, cursor int
 }
 
-type taskEditorClosed struct {
-	task          task
-	content, path string
-	err           error
-}
-
 type tasksModel struct {
 	frame
 	api          *client
@@ -152,6 +147,10 @@ type tasksModel struct {
 	detailScroll int
 	comments     []taskComment
 	commentsErr  string
+	notes        *textarea.Model // the open notes editor, typed into in the detail pane
+	notesTask    task
+	notesSaving  bool
+	pending      *showRecord // a task or project to open once tasks load
 }
 
 func newTasks(c *client) *tasksModel {
@@ -387,16 +386,75 @@ func (m *tasksModel) undoCompletion() tea.Cmd {
 	return nil
 }
 
+// edit opens the task's notes for typing in its detail pane.
 func (m *tasksModel) edit(t task) tea.Cmd {
-	cmd, err := editMarkdown(metadataValue[string](t.Metadata, "notes"), func(content, path string, err error) tea.Msg {
-		return taskEditorClosed{t, content, path, err}
-	})
-	if err != nil {
-		m.status = resultStatus(err, "")
+	var open tea.Cmd
+	if m.detail != t.ID {
+		open = m.openDetail(t)
+	}
+	editor := textarea.New()
+	editor.Prompt = ""
+	editor.ShowLineNumbers = false
+	editor.MaxHeight, editor.MaxWidth = 0, 0
+	editor.Cursor.Style = accent
+	editor.SetValue(metadataValue[string](t.Metadata, "notes"))
+	m.notes, m.notesTask, m.right = &editor, t, true
+	return tea.Batch(open, m.notes.Focus())
+}
+
+// closeNotes saves the notes being typed. The editor stays open until they're saved.
+func (m *tasksModel) closeNotes() tea.Cmd {
+	value, t := strings.TrimRight(m.notes.Value(), "\n"), m.notesTask
+	if value == strings.TrimRight(metadataValue[string](t.Metadata, "notes"), "\n") {
+		m.notes = nil
 		return nil
 	}
-	m.busy = true
-	return cmd
+	m.busy, m.notesSaving, m.status = true, true, "Saving…"
+	api := m.api
+	return func() tea.Msg {
+		err := updateMetadata(api, "tasks", t.ID, "notes", value)
+		return taskChanged{err: err, action: "Task notes saved"}
+	}
+}
+
+// show opens a task's detail screen, or a project, as a link opens it.
+func (m *tasksModel) show(r showRecord) tea.Cmd {
+	if m.tasks == nil && m.projects == nil {
+		m.pending = &r
+		return nil
+	}
+	if m.notes != nil {
+		return nil // finish typing notes first
+	}
+	if r.table == "projects" {
+		i := slices.IndexFunc(m.activeProjects(), func(p project) bool { return p.ID == r.id })
+		if i < 0 {
+			return r.missing()
+		}
+		m.side, m.cursor, m.detail, m.right = firstProject+i, 0, "", true
+		return nil
+	}
+	i := slices.IndexFunc(m.tasks, func(t task) bool { return t.ID == r.id })
+	if i < 0 {
+		return r.missing()
+	}
+	t, today := m.tasks[i], time.Now().Format(time.DateOnly)
+	// Its project if it shows there, else the first view it's in.
+	sides := []int{}
+	if p := slices.IndexFunc(m.activeProjects(), func(p project) bool { return p.ID == t.ProjectID }); p >= 0 {
+		sides = append(sides, firstProject+p)
+	}
+	for side := range firstProject {
+		sides = append(sides, side)
+	}
+	for _, side := range sides {
+		if m.inView(t, side, today) {
+			m.side = side
+			m.cursor = max(0, slices.IndexFunc(m.rows(), func(row listRow) bool { return row.heading < 0 && row.task.ID == t.ID }))
+			return m.openDetail(t)
+		}
+	}
+	return r.missing()
 }
 
 func (m *tasksModel) projectCounts(id string) (done, total, percent int) {
@@ -567,8 +625,33 @@ func (m *tasksModel) submit() tea.Cmd {
 	return m.write("tasks", "", body, "Task added")
 }
 
+// Update sends keys to the notes editor while it's open, and everything else
+// to the editor and the list.
 func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.notes == nil {
+		return m.update(msg)
+	}
+	if key, ok := msg.(tea.KeyMsg); ok {
+		if m.busy {
+			return m, nil
+		}
+		if name := key.String(); name == "esc" || name == "ctrl+c" || name == "ctrl+s" {
+			return m, m.closeNotes()
+		}
+		editor, cmd := m.notes.Update(msg)
+		*m.notes = editor
+		return m, cmd
+	}
+	editor, cmd := m.notes.Update(msg)
+	*m.notes = editor
+	_, more := m.update(msg)
+	return m, tea.Batch(cmd, more)
+}
+
+func (m *tasksModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case showRecord:
+		return m, m.show(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tasksLoaded:
@@ -592,22 +675,9 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.status == "Loading tasks…" || m.status == "Refreshing…" {
 			m.status = ""
 		}
-	case taskEditorClosed:
-		m.busy = false
-		m.status = ""
-		if msg.err != nil {
-			m.status = "Draft kept at " + msg.path + " · " + resultStatus(msg.err, "")
-			return m, nil
-		}
-		if msg.content == metadataValue[string](msg.task.Metadata, "notes") {
-			_ = os.Remove(msg.path)
-			return m, nil
-		}
-		m.busy = true
-		m.status = "Saving…"
-		return m, func() tea.Msg {
-			err := updateMetadata(m.api, "tasks", msg.task.ID, "notes", msg.content)
-			return taskChanged{err: err, action: "Task notes saved", draft: msg.path}
+		if pending := m.pending; pending != nil {
+			m.pending = nil
+			return m, m.show(*pending)
 		}
 	case taskCommentsLoaded:
 		if msg.taskID == m.detail {
@@ -623,6 +693,14 @@ func (m *tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case taskChanged:
 		m.busy = false
 		m.status = resultStatus(msg.err, msg.action)
+		if m.notesSaving {
+			m.notesSaving = false
+			if msg.err == nil {
+				m.notes = nil
+			} else {
+				m.status += " · notes kept open"
+			}
+		}
 		if msg.previous != nil {
 			id := msg.previous.ID
 			if msg.err != nil {
@@ -945,6 +1023,13 @@ func (m *tasksModel) View() string {
 		if id != "" {
 			visible++ // the project header rows are replaced too
 		}
+		if m.notes != nil {
+			// Typing notes: the title, then the editor in the rest of the pane.
+			m.notes.SetWidth(cw)
+			m.notes.SetHeight(max(1, visible-3))
+			detail = []string{detail[0], "", muted.Render("NOTES · typing")}
+			detail = append(detail, strings.Split(m.notes.View(), "\n")...)
+		}
 		m.detailScroll = max(0, min(m.detailScroll, len(detail)-visible))
 		right = detail[m.detailScroll:min(len(detail), m.detailScroll+visible)]
 	}
@@ -953,7 +1038,9 @@ func (m *tasksModel) View() string {
 		content = m.modal.view(rw)
 	}
 	footer := "Enter open · ␣ check · ! important · A area · d due · e notes · m move · a add · H heading · p project · u undo · c done · r refresh · " + exitHint("q")
-	if m.detail != "" && m.right {
+	if m.notes != nil {
+		footer = "Type notes · Enter new line · Esc save and close"
+	} else if m.detail != "" && m.right {
 		footer = "Esc back · j/k next task · t title · s when · d due · r remind · ! important · A area · e notes · c comment · m move · ␣ done · PgUp/PgDn"
 	} else if _, onHeading := m.currentHeading(); onHeading && m.right {
 		footer = "Tab · j/k · e rename heading · x delete heading · a add task here · H new heading · " + exitHint("q")
