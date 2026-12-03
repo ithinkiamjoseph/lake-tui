@@ -42,7 +42,7 @@ func login(c *client) error {
 }
 
 func run(args []string) error {
-	const usage = "Usage: lake [today|tasks|notes|people|library|calendar|ask|stream|health|login]\n       lake bible [reference]\n       lake capture [text]\n       lake search <words> [--type T] [--area A] [--since D] [--limit N] [--json]\n       lake get <id> [--json]\nRun lake on its own for the home screen. Add --help after search or get for details."
+	const usage = "Usage: lake [today|tasks|notes|people|library|calendar|ask|stream|health|login]\n       lake bible [reference]\n       lake capture [text]\n       lake search <words> [--type T] [--area A] [--since D] [--limit N] [--json]\n       lake get <id> [--json]\n       lake me [--part who|fixes|now|hearts] [--json]\nRun lake on its own for the home screen. Add --help after search, get or me for details."
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Println(usage)
 		return nil
@@ -51,16 +51,19 @@ func run(args []string) error {
 	if len(args) > 0 {
 		command = args[0]
 	}
-	takesText := command == "bible" || command == "capture" || command == "search" || command == "get"
-	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "library", "calendar", "ask", "stream", "health", "bible", "capture", "search", "get"}, command)
+	takesText := command == "bible" || command == "capture" || command == "search" || command == "get" || command == "me"
+	known := slices.Contains([]string{"home", "login", "today", "tasks", "notes", "people", "library", "calendar", "ask", "stream", "health", "bible", "capture", "search", "get", "me"}, command)
 	if !known || (!takesText && len(args) > 1) {
 		return errors.New(usage)
 	}
-	if (command == "search" || command == "get") && (slices.Contains(args[1:], "--help") || slices.Contains(args[1:], "-h")) {
-		if command == "search" {
+	if (command == "search" || command == "get" || command == "me") && (slices.Contains(args[1:], "--help") || slices.Contains(args[1:], "-h")) {
+		switch command {
+		case "search":
 			fmt.Println(searchUsage)
-		} else {
+		case "get":
 			fmt.Println(getUsage)
+		default:
+			fmt.Println(meUsage)
 		}
 		return nil
 	}
@@ -89,6 +92,8 @@ func run(args []string) error {
 		return searchCommand(c, args[1:], os.Stdout)
 	case "get":
 		return getCommand(c, args[1:], os.Stdout)
+	case "me":
+		return meCommand(c, args[1:], os.Stdout)
 	}
 	var model tea.Model = newTasks(c)
 	switch command {
