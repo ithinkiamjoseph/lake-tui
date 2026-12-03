@@ -54,6 +54,23 @@ lake get e0e0e92b-8590-4fa8-9a9a-12ebd2ba7d63
 
 `lake search --help` and `lake get --help` are the full manual.
 
+## Your portrait
+
+`lake me` prints the portrait Lake keeps of you, read-only, in four parts:
+
+- **Who you are:** your own words (`core.context` key `me.who`). Only you edit it, on the Lake page's You tab.
+- **Your fixes:** what the portrait got wrong, in your words (`me.corrections`). They override Right now.
+- **Right now:** how life looks right now, rebuilt each morning from the last 30 days of the lake (`me.now`). It's inferred, so its source refs are hidden unless you add `--refs`.
+- **Hearted:** tasks, notes, journal entries, people, places, projects, events and library items you've marked with 1 to 3 hearts (`metadata.significance`).
+
+```sh
+lake me
+lake me --part now
+lake me --json
+```
+
+`--part` takes `who`, `fixes`, `now` or `hearts`. `--json` prints `{"who", "fixes", "now", "hearts"}`. An agent should read who and fixes before now, and weigh hearted things above the rest.
+
 ## Bible Study
 
 Run `lake bible` and enter a passage, or open one directly with `lake bible proverbs30` or `lake bible prov30:1-15`. References also accept spaces and numbered books, such as `1 John 2:1-3`.
