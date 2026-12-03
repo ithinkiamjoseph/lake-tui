@@ -155,7 +155,7 @@ type tasksModel struct {
 }
 
 func newTasks(c *client) *tasksModel {
-	return &tasksModel{frame: frame{busy: true, status: "Loading tasks…"}, api: c}
+	return &tasksModel{frame: frame{busy: true, borderless: true, status: "Loading tasks…"}, api: c}
 }
 
 func (m *tasksModel) load() tea.Cmd {

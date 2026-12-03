@@ -906,12 +906,7 @@ func (m *notesModel) View() string {
 	}
 	lw, rw, rows := m.canvasSize()
 	pane := func(content string, width int, active bool) string {
-		border := lipgloss.Color("#525252")
-		if active {
-			border = lipgloss.Color("#FE5000")
-		}
-		return lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(border).
-			Padding(0, 1).Width(width + 2).Height(rows + 1).Render(content)
+		return borderlessPane(content, width+2, rows, active)
 	}
 	canvas := pane(m.header(rw)+"\n"+renderNoteEditor(m.editor, rw, rows, &m.scroll), rw, m.right)
 	if !m.collapsed {

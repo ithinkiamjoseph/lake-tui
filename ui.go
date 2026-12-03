@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 var (
@@ -21,7 +22,9 @@ var (
 type frame struct {
 	width, height int
 	right, busy   bool
-	status        string
+	// borderless draws the panes without a border, keeping the same footprint.
+	borderless bool
+	status     string
 }
 
 func (f frame) sizes() (left, right, rows int) {
@@ -35,6 +38,9 @@ func (f frame) draw(left, right, footer string) string {
 	}
 	lw, rw, rows := f.sizes()
 	pane := func(content string, width int, active bool) string {
+		if f.borderless {
+			return borderlessPane(content, width, rows, active)
+		}
 		border := lipgloss.Color("#525252")
 		if active {
 			border = lipgloss.Color("#FE5000")
@@ -45,6 +51,17 @@ func (f frame) draw(left, right, footer string) string {
 	status := muted.Render(safeText(f.status))
 	return lipgloss.JoinHorizontal(lipgloss.Top, pane(left, lw, !f.right), pane(right, rw, f.right)) +
 		"\n" + clip(status, f.width) + "\n" + muted.Render(clip(footer, f.width))
+}
+
+// borderlessPane pads content to the same outer size a bordered pane would take.
+// An inactive pane is drawn in one dim grey so the active side stands out.
+func borderlessPane(content string, width, rows int, active bool) string {
+	style := lipgloss.NewStyle().Padding(1, 2).Width(width + 2).Height(rows + 3)
+	if !active {
+		content = ansi.Strip(content)
+		style = style.Foreground(lipgloss.Color("#5A5A5A"))
+	}
+	return style.Render(content)
 }
 
 func clip(s string, width int) string {
