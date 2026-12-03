@@ -34,7 +34,7 @@ Run `lake today` (or `1` on the home screen) to see the day in one place: that d
 
 ## Tasks
 
-Run `lake tasks` (or `2` on the home screen) for Things-style views and projects. In the task list:
+Run `lake tasks` (or `2` on the home screen) for Things-style views and projects. Below Today, Important lists every open task marked important with `!`, wherever it lives. In the task list:
 
 | Key | Action |
 | --- | --- |

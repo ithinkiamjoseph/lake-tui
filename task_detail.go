@@ -207,6 +207,7 @@ func (m *tasksModel) toggleImportant(t task) tea.Cmd {
 	if i := slices.IndexFunc(m.tasks, func(x task) bool { return x.ID == t.ID }); i >= 0 {
 		m.tasks[i].Priority = priority
 	}
+	m.cursor = moveCursor(m.cursor, 0, len(m.rows())) // unmarked, it leaves Important
 	return m.write("tasks", t.ID, map[string]any{"priority": priority}, action)
 }
 

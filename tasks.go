@@ -41,10 +41,11 @@ type tasksLoaded struct {
 	err      error
 }
 
-// Sidebar views, in Things order. Projects follow logbookView.
+// Sidebar views, in Things order with Important after Today. Projects follow logbookView.
 const (
 	inboxView = iota
 	todayView
+	importantView
 	upcomingView
 	anytimeView
 	somedayView
@@ -52,7 +53,7 @@ const (
 	firstProject
 )
 
-var viewNames = []string{"Inbox", "Today", "Upcoming", "Anytime", "Someday", "Logbook"}
+var viewNames = []string{"Inbox", "Today", "Important", "Upcoming", "Anytime", "Someday", "Logbook"}
 
 // heading names the project heading a task sits under, or "" for none.
 func (t task) heading() string { return metadataValue[string](t.Metadata, "heading") }
@@ -267,6 +268,8 @@ func (m *tasksModel) inView(t task, side int, today string) bool {
 		return !done && !someday && t.ProjectID == "" && t.DoDate == ""
 	case todayView:
 		return !done && !someday && dueToday
+	case importantView:
+		return !done && !someday && t.important()
 	case upcomingView:
 		return !done && !someday && !dueToday && t.nextDate(today) != ""
 	case anytimeView:

@@ -307,12 +307,12 @@ func TestThingsViewsAndSidebar(t *testing.T) {
 		{ID: "inbox", Status: "todo", Areas: []string{"personal"}},
 		{ID: "today", Status: "todo", DoDate: day(0), ProjectID: "p"},
 		{ID: "later", Status: "todo", DoDate: day(5)},
-		{ID: "soon", Status: "todo", DueDate: day(2), ProjectID: "p"},
+		{ID: "soon", Status: "todo", DueDate: day(2), ProjectID: "p", Priority: 1},
 		{ID: "any", Title: strings.Repeat("long title ", 12), Status: "todo", ProjectID: "p", Areas: []string{"homelife"}},
 		{ID: "maybe", Status: "todo", Metadata: metadata{"someday": json.RawMessage("true")}},
-		{ID: "done", Status: "done", ProjectID: "p"},
+		{ID: "done", Status: "done", ProjectID: "p", Priority: 1},
 	}}
-	want := map[int]string{inboxView: "inbox", todayView: "today", upcomingView: "soon later",
+	want := map[int]string{inboxView: "inbox", todayView: "today", importantView: "soon", upcomingView: "soon later",
 		anytimeView: "any today soon", somedayView: "maybe", logbookView: "done", firstProject: "today soon any"}
 	for side, ids := range want {
 		var got []string
@@ -324,7 +324,7 @@ func TestThingsViewsAndSidebar(t *testing.T) {
 		}
 	}
 	view := m.View()
-	for _, s := range []string{"Upcoming", "Someday", "Logbook", "PROJECTS", "\U000F0A9F Garden", "1/4", "Personal"} {
+	for _, s := range []string{"Important", "Upcoming", "Someday", "Logbook", "PROJECTS", "\U000F0A9F Garden", "1/4", "Personal"} {
 		if !strings.Contains(view, s) {
 			t.Errorf("view missing %q:\n%s", s, view)
 		}
