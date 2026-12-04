@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -164,7 +165,8 @@ func (m *tasksModel) load() tea.Cmd {
 		if err != nil {
 			return tasksLoaded{err: err}
 		}
-		tasks, err := listRows[task](m.api, "tasks", "id,title,project_id,do_date,due_date,status,priority,areas,updated_at,metadata", "due_date.asc.nullslast,id.asc", nil)
+		// Subtasks (from Lake Lists) belong to their parent, not the list.
+		tasks, err := listRows[task](m.api, "tasks", "id,title,project_id,do_date,due_date,status,priority,areas,updated_at,metadata", "due_date.asc.nullslast,id.asc", url.Values{"parent_task_id": {"is.null"}})
 		return tasksLoaded{projects, tasks, err}
 	}
 }
