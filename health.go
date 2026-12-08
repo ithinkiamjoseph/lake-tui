@@ -40,18 +40,34 @@ type healthModel struct {
 	pounds        bool
 	busy          bool
 	status        string
+
+	// The Today page: the Air's day and its readiness score. newHealth opens on it.
+	todayPage bool
+	air       airData
+	airAt     time.Time
+	airBusy   bool
+	airStatus string
+	dayOffset int // 0 is today, -1 yesterday
+	tickGen   int
 }
 
 func newHealth(c *client) *healthModel {
 	return &healthModel{
 		api: c, now: time.Now, rangeIdx: 1, busy: true, status: "Loading health metrics…",
-		pounds: !strings.EqualFold(os.Getenv("LAKE_WEIGHT_UNIT"), "kg"),
+		pounds:    !strings.EqualFold(os.Getenv("LAKE_WEIGHT_UNIT"), "kg"),
+		todayPage: true, airBusy: true, airStatus: "Loading today from your Air…",
 	}
 }
 
-func (m *healthModel) Init() tea.Cmd { return m.load() }
+func (m *healthModel) Init() tea.Cmd {
+	m.tickGen++
+	return tea.Batch(m.load(), m.tick())
+}
 
-func (m *healthModel) load() tea.Cmd {
+// load reloads both pages; the home screen calls it when the view reopens.
+func (m *healthModel) load() tea.Cmd { return tea.Batch(m.loadTrends(), m.loadAir()) }
+
+func (m *healthModel) loadTrends() tea.Cmd {
 	api, today := m.api, m.now()
 	return func() tea.Msg { return api.loadHealth(today) }
 }
@@ -67,23 +83,54 @@ func (m *healthModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.data, m.loadedAt, m.status = msg.data, msg.at, ""
+	case healthTodayLoaded:
+		m.airBusy = false
+		if msg.err != nil {
+			m.airStatus = "Error · " + msg.err.Error()
+			return m, nil
+		}
+		m.air, m.airAt, m.airStatus = msg.data, msg.at, ""
+	case healthTick:
+		if msg.gen != m.tickGen {
+			return m, nil
+		}
+		if m.airBusy {
+			return m, m.tick()
+		}
+		m.airBusy = true
+		return m, tea.Batch(m.loadAir(), m.tick())
 	case tea.KeyMsg:
-		switch key := msg.String(); key {
+		key := msg.String()
+		switch key {
 		case "q", "ctrl+c", "ctrl+q", "esc":
 			return m, tea.Quit
+		case "tab", "shift+tab":
+			m.todayPage = !m.todayPage
+			return m, nil
+		case "r":
+			var cmds []tea.Cmd
+			if !m.busy {
+				m.busy, m.status = true, "Refreshing…"
+				cmds = append(cmds, m.loadTrends())
+			}
+			if !m.airBusy {
+				m.airBusy = true
+				cmds = append(cmds, m.loadAir())
+			}
+			return m, tea.Batch(cmds...)
+		}
+		if m.todayPage {
+			return m, m.todayKey(key)
+		}
+		switch key {
 		case "1", "2", "3", "4":
 			m.rangeIdx = int(key[0] - '1')
-		case "right", "l", "tab":
+		case "right", "l":
 			m.rangeIdx = (m.rangeIdx + 1) % len(healthRanges)
-		case "left", "h", "shift+tab":
+		case "left", "h":
 			m.rangeIdx = (m.rangeIdx + len(healthRanges) - 1) % len(healthRanges)
 		case "u":
 			m.pounds = !m.pounds
-		case "r":
-			if !m.busy {
-				m.busy, m.status = true, "Refreshing…"
-				return m, m.load()
-			}
 		}
 	}
 	return m, nil
@@ -97,6 +144,9 @@ func (m *healthModel) View() string {
 	}
 	header, footer := m.header(), m.footer()
 	bodyH := m.height - 2
+	if m.todayPage {
+		return header + "\n" + m.todayView(bodyH) + "\n" + footer
+	}
 	if m.data == nil {
 		msg := muted.Render(m.status)
 		return header + "\n" + lipgloss.Place(m.width, bodyH, lipgloss.Center, lipgloss.Center, msg) + "\n" + footer
@@ -123,17 +173,30 @@ func (m *healthModel) header() string {
 	badge := lipgloss.NewStyle().Background(lipgloss.Color("#FE5000")).Foreground(lipgloss.Color("#000000")).
 		Bold(true).Padding(0, 1).Render("LAKE ♥ HEALTH")
 	var tabs []string
-	for i, r := range healthRanges {
-		if i == m.rangeIdx {
-			tabs = append(tabs, accent.Bold(true).Render("["+r.label+"]"))
-		} else {
-			tabs = append(tabs, muted.Render(" "+r.label+" "))
+	if m.todayPage {
+		tabs = append(tabs, accent.Bold(true).Render("[Today]"), muted.Render(" Trends "))
+	} else {
+		tabs = append(tabs, muted.Render(" Today "), muted.Render("│"))
+		for i, r := range healthRanges {
+			if i == m.rangeIdx {
+				tabs = append(tabs, accent.Bold(true).Render("["+r.label+"]"))
+			} else {
+				tabs = append(tabs, muted.Render(" "+r.label+" "))
+			}
 		}
 	}
 	left := badge + "  " + strings.Join(tabs, "")
 	right := m.status
 	if right == "" && !m.loadedAt.IsZero() {
 		right = "synced " + m.loadedAt.Format("Jan 2 15:04")
+	}
+	if m.todayPage {
+		right = m.airStatus
+		if m.airBusy && m.air.values != nil {
+			right = "Refreshing…"
+		} else if right == "" && !m.airAt.IsZero() {
+			right = "updated " + m.airAt.Format("3:04 PM") + " · refreshes every 5 min"
+		}
 	}
 	right = muted.Render(safeText(right))
 	gap := max(1, m.width-lipgloss.Width(left)-lipgloss.Width(right))
@@ -145,7 +208,10 @@ func (m *healthModel) footer() string {
 	if !m.pounds {
 		unit = "kg"
 	}
-	return muted.Render(clip("1-4 / ←→ range · u units ("+unit+") · r refresh · "+exitHint("q"), m.width))
+	if m.todayPage {
+		return muted.Render(clip("Tab trends · ←→ day · t today · 1-4 range · r refresh · "+exitHint("q"), m.width))
+	}
+	return muted.Render(clip("Tab today · 1-4 / ←→ range · u units ("+unit+") · r refresh · "+exitHint("q"), m.width))
 }
 
 // box draws a rounded panel of outer size w×h with a title in the top border.

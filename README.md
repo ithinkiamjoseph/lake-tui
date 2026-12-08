@@ -20,7 +20,7 @@ In the editor, `Alt+T` types the current time as inline code, such as `11:50 AM`
 
 ## Today
 
-Run `lake today` (or `1` on the home screen) to see the day in one place: that day's weather, health metrics when any were logged, a link to its daily note, its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
+Run `lake today` (or `1` on the home screen) to see the day in one place: that day's weather, its readiness score and health metrics when any were logged, a link to its daily note, its events, the tasks due or scheduled (overdue ones included on today), and everything captured that day from the ring, phone, email or Lake, newest first. Select a capture to see its full text and where Concierge filed it.
 
 | Key | Action |
 | --- | --- |
@@ -126,12 +126,24 @@ Lake asks AI to ground answers in Scripture and answer from a Reformed Presbyter
 
 ## Health dashboard
 
-Run `lake health` for a dashboard of your Apple Health data in Lake's `core.daily_metrics` table: weight, steps, HRV and nutrition. Weight and HRV use braille line charts with a 7-day average. Steps show daily bars against a 10k goal. Nutrition shows the latest logged day's macros against your average for the range, plus a calorie history estimated from macros.
+Run `lake health` for your health in two pages. It opens on **Today**, and `Tab` switches to **Trends**. The home screen's Health line shows your latest readiness score.
+
+**Today** is the day from your Fitbit Air, read from the rows the Google Health sync writes to `core.daily_metrics` (source `google_health`) and the score in `core.v_daily_readiness`. It refreshes every 5 minutes while it's open, and the sync brings new data every 30 minutes.
+
+- **Readiness:** your score out of 100 (Ready, Steady or Easy), a sentence on what moved it, and its four parts: HRV and resting HR against your 30-day usual, sleep against 7h 30m, and skin temperature against your baseline. It needs 7 nights of baseline before the first score.
+- **Sleep:** last night's hours, bed and wake times, the deep, REM, light and awake split, and the last 14 nights against the target.
+- **Vitals:** overnight HRV, resting HR, SpO2, breathing rate and skin temperature, each marked ▲ or ▼ against your 30-day usual, with the last 14 nights of HRV.
+- **Activity:** steps against 10k, Active Zone Minutes against 22 a day, calories, heart rate and the last 14 days of steps. If the Air hasn't sent anything new for 3 hours in the daytime, it says so, since that usually means the Google sign-in needs renewing.
+
+**Trends** covers weight, steps, HRV and nutrition from Apple Health and the Air. Weight and HRV use braille line charts with a 7-day average. Steps show daily bars against a 10k goal. Nutrition shows the latest logged day's macros against your average for the range, plus a calorie history estimated from macros. When the Air and Apple Health both log steps, resting HR or sleep on the same day, the Air's number wins.
 
 | Key | Action |
 | --- | --- |
-| `1`–`4`, `←` / `→` | Switch range: 7 days, 30 days, 90 days, 1 year |
-| `u` | Switch weight between lb and kg. Set `LAKE_WEIGHT_UNIT=kg` to start in kg. |
+| `Tab` | Switch between Today and Trends |
+| `←` / `→` | Today: step back or forward a day. Trends: switch range |
+| `t` | Today: jump back to today |
+| `1`–`4` | Trends range: 7 days, 30 days, 90 days, 1 year |
+| `u` | Trends: switch weight between lb and kg. Set `LAKE_WEIGHT_UNIT=kg` to start in kg. |
 | `r` | Reload from Supabase |
 | `q` | Quit |
 

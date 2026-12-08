@@ -22,6 +22,30 @@ type dailyMetric struct {
 	Date   string  `json:"metric_date"`
 	Metric string  `json:"metric"`
 	Value  float64 `json:"value"`
+	Source string  `json:"source"`
+}
+
+// sourceRank settles a day when two sources log the same metric, such as
+// steps from both the iPhone and the Fitbit Air: the Air is worn day and
+// night, so its google_health numbers win.
+func sourceRank(source string) int {
+	if source == airSource {
+		return 1
+	}
+	return 0
+}
+
+// put records a row unless the day already holds a better-ranked source's value.
+func (d healthData) put(sources map[string]string, r dailyMetric) {
+	key := r.Metric + "|" + r.Date
+	if prev, ok := sources[key]; ok && sourceRank(prev) > sourceRank(r.Source) {
+		return
+	}
+	sources[key] = r.Source
+	if d[r.Metric] == nil {
+		d[r.Metric] = map[string]float64{}
+	}
+	d[r.Metric][r.Date] = r.Value
 }
 
 // healthData maps metric -> date (YYYY-MM-DD) -> value.
@@ -41,16 +65,13 @@ func (c *client) loadHealth(today time.Time) healthLoaded {
 		"metric":      {"in.(" + strings.Join(healthMetrics, ",") + ")"},
 		"metric_date": {"gte." + since},
 	}
-	rows, err := listRows[dailyMetric](c, dailyMetricsTable, "metric_date,metric,value", "metric_date.asc,metric.asc,id.asc", filters)
+	rows, err := listRows[dailyMetric](c, dailyMetricsTable, "metric_date,metric,value,source", "metric_date.asc,metric.asc,id.asc", filters)
 	if err != nil {
 		return healthLoaded{err: err}
 	}
-	data := healthData{}
+	data, sources := healthData{}, map[string]string{}
 	for _, r := range rows {
-		if data[r.Metric] == nil {
-			data[r.Metric] = map[string]float64{}
-		}
-		data[r.Metric][r.Date] = r.Value
+		data.put(sources, r)
 	}
 	return healthLoaded{data: data, at: time.Now()}
 }

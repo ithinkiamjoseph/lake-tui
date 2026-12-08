@@ -213,6 +213,12 @@ func (m *homeModel) loadSummary() tea.Cmd {
 		if n, err := api.countAll("concierge.inbox_items", captured); err == nil {
 			lines["Today"] = fmt.Sprintf("%d captured", n)
 		}
+		if r, ok, err := api.latestReadiness(); err == nil && ok {
+			lines["Health"] = "readiness " + readinessText(&r)
+			if when := dayLabel(r.Date, day); when != "today" {
+				lines["Health"] += " · " + when
+			}
+		}
 		events := url.Values{"start_time": {"lt." + day.AddDate(0, 0, 1).Format(time.RFC3339)}, "end_time": {"gt." + day.Format(time.RFC3339)}}
 		if n, err := api.count("calendar_events", events); err == nil {
 			lines["Calendar"] = fmt.Sprintf("%d today", n)

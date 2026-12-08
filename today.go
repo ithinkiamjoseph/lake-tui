@@ -38,14 +38,15 @@ type todayDaily struct {
 }
 
 type todayLoaded struct {
-	day      time.Time
-	daily    *todayDaily
-	health   map[string]float64
-	calendar calendarLoaded
-	tasks    []task
-	projects []project
-	captures []todayCapture
-	err      error
+	day       time.Time
+	daily     *todayDaily
+	health    map[string]float64
+	readiness *readinessDay
+	calendar  calendarLoaded
+	tasks     []task
+	projects  []project
+	captures  []todayCapture
+	err       error
 }
 
 type todayCaptured struct {
@@ -95,13 +96,25 @@ func loadToday(api *client, day time.Time) todayLoaded {
 		loaded.daily = &daily[0]
 	}
 	metrics := url.Values{"person_id": {"is.null"}, "metric": {"in.(" + strings.Join(healthMetrics, ",") + ")"}, "metric_date": {"eq." + date}}
-	if rows, err := listRows[dailyMetric](api, dailyMetricsTable, "metric_date,metric,value", "metric.asc", metrics); err != nil {
+	if rows, err := listRows[dailyMetric](api, dailyMetricsTable, "metric_date,metric,value,source", "metric.asc,id.asc", metrics); err != nil {
 		errs = append(errs, "health: "+err.Error())
 	} else {
-		loaded.health = map[string]float64{}
+		best, sources := healthData{}, map[string]string{}
 		for _, r := range rows {
-			loaded.health[r.Metric] = r.Value
+			r.Date = date // the query is for this one day
+			best.put(sources, r)
 		}
+		loaded.health = map[string]float64{}
+		for metric, values := range best {
+			loaded.health[metric] = values[date]
+		}
+	}
+	scores, err := listRowsWithSoftDelete[readinessDay](api, readinessView, readinessColumns, "metric_date.asc",
+		url.Values{"person_id": {"is.null"}, "metric_date": {"eq." + date}}, false)
+	if err != nil {
+		errs = append(errs, "readiness: "+err.Error())
+	} else if len(scores) > 0 && scores[0].Readiness != nil {
+		loaded.readiness = &scores[0]
 	}
 	if len(errs) > 0 {
 		loaded.err = fmt.Errorf("%s", strings.Join(errs, "; "))
@@ -165,6 +178,7 @@ type todayModel struct {
 	captures  []todayCapture
 	daily     *todayDaily
 	health    map[string]float64
+	readiness *readinessDay
 	weather   *weatherLoaded
 	pounds    bool
 	checked   map[string]bool // tasks completed here stay listed until the day changes
@@ -237,7 +251,7 @@ func (m *todayModel) rows() []todayRow {
 
 func (m *todayModel) setDay(day time.Time) tea.Cmd {
 	m.day, m.cursor, m.checked = dateOf(day), 0, map[string]bool{}
-	m.captures, m.daily, m.health, m.weather = nil, nil, nil, nil
+	m.captures, m.daily, m.health, m.readiness, m.weather = nil, nil, nil, nil, nil
 	m.busy = true
 	return m.load()
 }
@@ -276,7 +290,7 @@ func (m *todayModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy, m.loaded = false, true
 		m.calendar.events, m.calendar.attendees, m.calendar.people = msg.calendar.events, msg.calendar.attendees, msg.calendar.people
 		m.tasks, m.projects, m.captures = msg.tasks, msg.projects, msg.captures
-		m.daily, m.health = msg.daily, msg.health
+		m.daily, m.health, m.readiness = msg.daily, msg.health, msg.readiness
 		m.cursor = moveCursor(m.cursor, 0, len(m.rows()))
 		if msg.err != nil {
 			m.status = resultStatus(msg.err, "")
@@ -544,7 +558,11 @@ func (m *todayModel) View() string {
 	if weather := weatherLine(m.weather); weather != "" {
 		lines = append(lines, clip(weather, width))
 	}
-	if health := healthLine(m.health, m.pounds); health != "" {
+	health := healthLine(m.health, m.pounds)
+	if score := readinessText(m.readiness); score != "" {
+		health = strings.TrimSuffix("readiness "+score+" · "+health, " · ")
+	}
+	if health != "" {
 		lines = append(lines, area.Render("♥ ")+muted.Render(clip(health, width-2)))
 	}
 	cursorLine := 0
